@@ -1,0 +1,583 @@
+# Аутентификация
+
+- [Введение](#introduction)
+- [Настройка](#setting-up)
+    - [Тип пользователя](#your-user-type)
+    - [Регистрация guard сессии](#registering-a-guard)
+    - [Атрибуты страниц аутентификации](#marking-pages)
+- [Вход пользователей](#logging-users-in)
+    - [Попытка входа](#attempting-a-login)
+    - [Ограничение числа попыток входа](#throttling-login-attempts)
+    - [Опция «Запомнить меня»](#remembering-users)
+    - [Вход по модели пользователя](#logging-in-a-user-you-already-have)
+    - [Как обработать неудачный вход самостоятельно](#handling-a-failed-login-yourself)
+- [Получение вошедшего пользователя](#retrieving-the-logged-in-user)
+- [Защита маршрутов](#protecting-routes)
+    - [Перенаправление гостей](#redirecting-guests)
+    - [Страницы только для гостей](#pages-for-guests-only)
+- [Выход](#logging-out)
+    - [Выход на других устройствах](#logging-out-other-devices)
+- [Смена пароля](#changing-a-password)
+- [Аутентификация без сохранения состояния](#request-guards)
+- [Тестирование](#testing)
+
+<a name="introduction"></a>
+## Введение
+
+В Laravel есть встроенная аутентификация на основе [сессий](session.md) и cookie «Запомнить меня», а также [сброс пароля](passwords.md) и [подтверждение адреса электронной почты](verification.md). Приложение само определяет, как устроены его страницы и формы входа. Как добавить вход через Google, GitHub или Microsoft, описано в руководстве [«Вход через сторонние сервисы»](social-login.md).
+
+Аутентификация работает через guard и провайдер пользователей. Guard определяет пользователя для каждого входящего запроса, а провайдер загружает этого пользователя из хранилища, обычно из таблицы `users`. Встроенный guard сессии использует cookie сессии на маршрутах `web`. Для API с аутентификацией по token можно определить [guard запроса](#request-guards).
+
+Аутентификация устанавливает, кто отправил запрос. Затем [авторизация](authorization.md) определяет, какие действия разрешены этому пользователю.
+
+<a name="setting-up"></a>
+## Настройка
+
+В новом приложении уже есть модель `User`, миграция `users` и guard сессии, зарегистрированный в `src/app.rs`. Маршруты входа, регистрации и выхода вы определяете сами. Ниже разобраны все эти части, чтобы вы могли настроить их под своё приложение, например разрешить вход по имени пользователя вместо адреса электронной почты.
+
+<a name="your-user-type"></a>
+### Тип пользователя
+
+Пользователя представляет [модель](models.md) с derive `Authenticatable`. Derive-макрос читает идентификатор пользователя, хеш пароля и token для автоматического входа из полей `id`, `password` и `remember_token`. Модель `User` по умолчанию в `src/models/user.rs` выглядит так:
+
+```rust
+use laravel::auth::{Authenticatable, RememberToken};
+use laravel::hash::PasswordHash;
+use laravel::model::model;
+use laravel::time::Timestamp;
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    pub email_verified_at: Option<Timestamp>,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+```
+
+Ни `PasswordHash`, ни `RememberToken` не реализуют `Serialize`, поэтому `User` скомпилируется, только если исключить оба поля из сериализации. Так хеш пароля и token для автоматического входа не попадут на страницу или в ответ JSON.
+
+Пользователи входят по адресу электронной почты. Чтобы разрешить вход по значению из другого столбца, например по имени пользователя, пометьте соответствующее поле атрибутом `#[auth(username)]`.
+
+В таблице `users` должны быть столбец `password` и столбец `remember_token`, допускающий NULL. Миграция по умолчанию создаёт оба:
+
+```rust
+tx.schema()
+    .create("users", |table| {
+        table.id();
+        table.string("name");
+        table.string("email").unique();
+        table.timestamp("email_verified_at").nullable();
+        table.string("password");
+        table.remember_token();
+        table.timestamps();
+    })
+    .await
+```
+
+<a name="registering-a-guard"></a>
+### Регистрация guard сессии
+
+Guard сессии хранит в сессии идентификатор вошедшего пользователя и при каждом запросе запрашивает его данные у провайдера. Если пользователи представлены моделью, провайдером служит `model::Users`. Он находит пользователей с помощью запросов модели. Зарегистрируйте guard с этим провайдером в `src/app.rs`:
+
+```rust
+use laravel::model;
+
+use crate::models::User;
+
+Application::configure()
+    .with_auth(|auth, _| {
+        auth.session::<model::Users<User>>();
+    })
+```
+
+`model::Users` ищет пользователей по адресу электронной почты или по столбцу, поле которого помечено `#[auth(username)]`. Если нужно закрыть доступ к приложению для отдельных аккаунтов, например заблокированных, отклоняйте их запросы в [middleware](middleware.md) или проверяйте статус аккаунта при [входе](#handling-a-failed-login-yourself).
+
+Приложение регистрирует один guard сессии для одного типа пользователей. Если в приложении есть роли, например роль администратора, храните роль в модели `User` и проверяйте её в [policy](authorization.md).
+
+<a name="marking-pages"></a>
+### Атрибуты страниц аутентификации
+
+Laravel должен знать, какие маршруты обслуживают основные страницы аутентификации. Это нужно, чтобы перенаправлять гостей к форме входа и генерировать ссылки для сброса пароля или подтверждения адреса электронной почты. Пометьте каждый соответствующий обработчик атрибутом `#[laravel::auth::page(..)]`:
+
+```rust
+use laravel::inertia::{self, Page, props};
+
+#[laravel::auth::page(login)]
+pub async fn show_login() -> Page {
+    inertia::render("auth/Login", props! {})
+}
+```
+
+Атрибут не меняет обработчик. Связывайте обработчик с маршрутом и ссылайтесь на этот маршрут как обычно. Помечать каждую страницу не нужно: добавляйте атрибуты только для тех, которые использует ваше приложение. Например, если подтверждение адреса электронной почты не требуется, пропустите `verification_notice` и `verify_email`:
+
+| Атрибут | Страница | Как пользователи попадают на страницу |
+| --- | --- | --- |
+| `#[laravel::auth::page(login)]` | Страница входа | [`Authenticate`](#redirecting-guests) перенаправляет гостей |
+| `#[laravel::auth::page(home)]` | Главная страница вошедшего пользователя, например дашборд | [`RedirectIfAuthenticated`](#pages-for-guests-only) перенаправляет вошедших пользователей |
+| `#[laravel::auth::page(reset_password)]` | Форма установки нового пароля | Ссылка в [письмах для сброса пароля](passwords.md#sending-reset-links) |
+| `#[laravel::auth::page(verification_notice)]` | Страница с просьбой подтвердить адрес электронной почты | [`RequireVerifiedEmail`](verification.md#requiring-a-verified-email) перенаправляет пользователей, которые ещё не подтвердили адрес |
+| `#[laravel::auth::page(verify_email)]` | Обработчик, который подтверждает адрес электронной почты | Ссылка в [письмах для подтверждения адреса](verification.md#sending-verification-links) |
+
+<a name="logging-users-in"></a>
+## Вход пользователей
+
+Пользователи входят через форму на странице входа. Обработчик принимает данные формы по POST, проверяет адрес электронной почты и пароль, а затем сохраняет пользователя в сессии. Так обработчики смогут получить его при следующих запросах.
+
+<a name="attempting-a-login"></a>
+### Попытка входа
+
+В этом обработчике примите аргумент `Auth<User>` и вызовите `attempt`, передав адрес электронной почты и пароль из формы. Метод находит пользователя, проверяет пароль и выполняет вход:
+
+```rust
+use laravel::auth::Auth;
+use laravel::hash::Password;
+use laravel::prelude::*;
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct Login {
+    #[transform(lowercase)]
+    #[validate(required, email)]
+    email: String,
+    #[validate(required)]
+    password: Password,
+    #[serde(default)]
+    remember: bool,
+}
+
+pub async fn login(auth: Auth<User>, form: Valid<Login>) -> laravel::Result<Redirect> {
+    auth.attempt(&form.email, &form.password).remember(form.remember).await?;
+
+    Ok(Redirect::intended(dashboard::show, ()))
+}
+```
+
+Поле `password` в форме имеет тип `laravel::hash::Password` вместо `String`. Тип `Password` не даёт паролю в открытом виде попасть в log. Если пароль слишком длинный для хеширования, поле не проходит валидацию. Подробнее см. раздел [«Поля паролей»](hashing.md#password-fields) в руководстве по хешированию.
+
+Если указан неверный адрес электронной почты или пароль, `attempt` возвращает ошибку [валидации](validation.md). Браузер возвращается к форме, где у поля `email` появляется сообщение «These credentials do not match our records.» Клиент, ожидающий JSON, получает ответ с кодом `422`. Если в модели `User` есть поле с атрибутом `#[auth(username)]`, ошибка будет привязана к этому полю. Дайте полю формы такое же имя.
+
+После успешного входа `attempt` генерирует новый идентификатор сессии, сохраняет в ней пользователя и возвращает его. `Redirect::intended` возвращает пользователя на URL, который тот пытался открыть до того, как [`Authenticate`](#redirecting-guests) перенаправил его на страницу входа. Если такого URL нет, пользователь попадёт на указанный вами маршрут.
+
+Laravel хеширует пароли с помощью Bcrypt. Если вы увеличите `BCRYPT_ROUNDS`, при следующем входе пользователя `attempt` автоматически заново захеширует его пароль с новым коэффициентом трудоёмкости. Это описано в руководстве по [хешированию](hashing.md#determining-if-a-password-needs-to-be-rehashed).
+
+<a name="throttling-login-attempts"></a>
+### Ограничение числа попыток входа
+
+Ограничьте число вызовов обработчика входа, чтобы злоумышленник не мог проверять тысячи паролей в минуту. Чтобы считать только неудачные попытки и сбрасывать счётчик после успешного входа, получите IP-адрес клиента через extractor `ValidRequest<Login>`, проверяйте [лимит запросов](rate-limiting.md#counting-only-some-attempts) до вызова `attempt` и вызывайте `hit` только при неудачном входе:
+
+```rust
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+use laravel::validation::ValidRequest;
+
+pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
+    let limit = Limit::per_minute(5);
+
+    let key = format!("login:{}|{}", login.email.to_lowercase(), login.request().ip());
+
+    rate_limit::check(&key, limit).await??;
+
+    if let Err(error) = auth.attempt(&login.email, &login.password).remember(login.remember).await {
+        rate_limit::hit(&key, limit).await?;
+        return Err(error);
+    }
+
+    rate_limit::clear(&key).await?;
+
+    Ok(Redirect::intended(dashboard::show, ()))
+}
+```
+
+<a name="remembering-users"></a>
+### Опция «Запомнить меня»
+
+Во многих приложениях в форме входа есть флажок «Запомнить меня». При вызове `attempt` передайте его логическое значение методу `remember`:
+
+```rust
+auth.attempt(&form.email, &form.password)
+    .remember(form.remember)
+    .await?;
+```
+
+Запомненный пользователь получает зашифрованное cookie, которое действует 400 дней. Когда сессия истечёт, при следующем посещении это cookie позволит войти автоматически.
+
+<a name="logging-in-a-user-you-already-have"></a>
+### Вход по модели пользователя
+
+Чтобы выполнить вход без проверки пароля, например сразу после регистрации, передайте пользователя в `login`:
+
+```rust
+use laravel::auth::Auth;
+use laravel::hash::Password;
+use laravel::model::create;
+use laravel::prelude::*;
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct SignUp {
+    #[validate(required, max_length(255))]
+    name: String,
+    #[transform(lowercase)]
+    #[validate(required, email, unique(User::email))]
+    email: String,
+    #[validate(required, password, confirmed)]
+    password: Password,
+}
+
+pub async fn sign_up(
+    auth: Auth<User>,
+    Valid(form): Valid<SignUp>,
+) -> laravel::Result<Redirect> {
+    let user = create!(User {
+        name: &form.name,
+        email: &form.email,
+        password: &form.password,
+    })
+    .await?;
+
+    auth.login(&user).await?;
+
+    Ok(redirect!(dashboard::show))
+}
+```
+
+`create!` сам хеширует пароль, поэтому пароль в открытом виде никогда не попадёт в базу данных. С `login` также можно использовать `.remember(true)`.
+
+В PostgreSQL и SQLite строки сравниваются с учётом регистра, поэтому при регистрации или входе `Taylor@example.com` и `taylor@example.com` считаются разными адресами. Атрибут `#[transform(lowercase)]` приводит адрес электронной почты к нижнему регистру до вызова `unique(User::email)` и `attempt`. Подробнее см. раздел [«Преобразование входных полей»](validation.md#transforming-input-fields) в руководстве по валидации.
+
+<a name="handling-a-failed-login-yourself"></a>
+### Как обработать неудачный вход самостоятельно
+
+Метод `attempt` сначала вызывает `validate`, а затем `login`. Если вам нужно самостоятельно обработать неудачный вход, вызовите оба метода по отдельности. Метод `validate` проверяет адрес электронной почты и пароль и возвращает `Option<User>`, при этом пользователь не входит в систему.
+
+Допустим, в таблице `users` есть столбец `suspended_at`, допускающий NULL. Этот обработчик формы `Login` [из примера выше](#attempting-a-login) записывает в log неудачные попытки входа и объясняет владельцам заблокированных аккаунтов, почему они не могут войти:
+
+```rust
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel::validation::invalid;
+
+pub async fn login(auth: Auth<User>, form: Valid<Login>) -> laravel::Result<Redirect> {
+    let Some(user) = auth.validate(&form.email, &form.password).await? else {
+        tracing::info!(email = form.email, "failed login");
+
+        invalid!(email => "These credentials do not match our records.");
+    };
+
+    if user.suspended_at.is_some() {
+        invalid!(email => "This account has been suspended.");
+    }
+
+    auth.login(&user).remember(form.remember).await?;
+
+    Ok(Redirect::intended(dashboard::show, ()))
+}
+```
+
+<a name="retrieving-the-logged-in-user"></a>
+## Получение вошедшего пользователя
+
+Если обработчику обязательно нужен аутентифицированный пользователь, добавьте extractor `Authenticated<User>`. При разыменовании он даёт прямой доступ к модели `User`:
+
+```rust
+use laravel::auth::Authenticated;
+use laravel::inertia::{self, Page, props};
+
+pub async fn show(user: Authenticated<User>) -> Page {
+    inertia::render("Dashboard", props! { "name" => &user.name })
+}
+```
+
+Если к этому маршруту обратится гость, Laravel ещё до запуска обработчика перенаправит его на страницу входа или вернёт `401` для JSON-запроса — так же, как middleware [`Authenticate`](#redirecting-guests).
+
+Для маршрутов, доступных и гостям, и вошедшим пользователям, используйте extractor `Auth<User>` и вызовите `auth.user().await?`. Этот вызов возвращает `Option<User>`:
+
+```rust
+use laravel::auth::Auth;
+use laravel::inertia::{self, Page, props};
+
+pub async fn home(auth: Auth<User>) -> laravel::Result<Page> {
+    let name = auth.user().await?.map(|user| user.name);
+
+    Ok(inertia::render("Home", props! { "name" => name }))
+}
+```
+
+У `Auth<User>` также есть методы `check()` (возвращает `bool`) и `id()` (возвращает `Option<Id>`). Он доступен везде, где поддерживаются extractor, в том числе в [middleware](middleware.md):
+
+```rust
+if auth.check().await? {
+    // The user is logged in...
+}
+
+if let Some(user_id) = auth.id().await? {
+    // ...
+}
+```
+
+Если в вашем распоряжении есть `&Request`, но нет extractor, например в методе [`share`](inertia.md#shared-data) вашего middleware Inertia, вызовите `request.user()` и явно укажите тип:
+
+```rust
+async fn share(&self, request: &Request) -> laravel::Result<Props> {
+    let user: Option<User> = request.user().await?;
+
+    Ok(props! { user => user })
+}
+```
+
+Если нужно лишь узнать, вошёл ли пользователь, без загрузки модели, вызовите `request.authenticated()`. Метод возвращает `bool` и не требует параметра типа:
+
+```rust
+if request.authenticated().await? {
+    // ...
+}
+```
+
+Laravel сохраняет найденного пользователя на время обработки запроса. Для `Auth`, `Authenticated`, `request.user()` и `request.authenticated()` достаточно одного поиска пользователя.
+
+<a name="protecting-routes"></a>
+## Защита маршрутов
+
+Middleware `Authenticate` пропускает только вошедших пользователей. Подключите его к группе маршрутов в файле маршрутов:
+
+```rust
+use laravel::auth::Authenticate;
+use laravel::prelude::*;
+
+pub fn routes(route: &mut Router) {
+    route.middleware(Authenticate).group(|route| {
+        route.get("/dashboard", dashboard::show);
+        route.get("/settings", settings::show);
+    });
+}
+```
+
+<a name="redirecting-guests"></a>
+### Перенаправление гостей
+
+`Authenticate` отправляет гостя на [страницу входа](#marking-pages). Если гость открывал страницу запросом `GET`, Laravel сохранит её URL в сессии, чтобы `Redirect::intended` мог вернуть его туда после входа. Если клиент ожидает ответ в JSON или в приложении нет страницы входа, Laravel вернёт `401`.
+
+<a name="pages-for-guests-only"></a>
+### Страницы только для гостей
+
+Middleware `RedirectIfAuthenticated` отправляет вошедших пользователей на [главную страницу](#marking-pages), а если она не задана — на `/`. Подключайте этот middleware к страницам, которые нужны только гостям, например к странице входа:
+
+```rust
+use laravel::auth::RedirectIfAuthenticated;
+
+route.middleware(RedirectIfAuthenticated).group(|route| {
+    route.get("/login", auth::show_login);
+    route.post("/login", auth::login);
+});
+```
+
+<a name="logging-out"></a>
+## Выход
+
+Чтобы выполнить выход пользователя, вызовите `logout`. Метод очищает сессию, генерирует новый идентификатор сессии и новый CSRF token и делает cookie «Запомнить меня» этого пользователя недействительными на всех устройствах:
+
+```rust
+use laravel::auth::Auth;
+use laravel::inertia::Inertia;
+use laravel::prelude::*;
+
+pub async fn logout(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {
+    auth.logout().await?;
+
+    inertia.clear_history();
+
+    Ok(Redirect::to("/"))
+}
+```
+
+После выхода кнопка «Назад» в браузере всё ещё может показать страницы, которые пользователь видел, пока был в системе. Если вы используете [Inertia](inertia.md#history-encryption), включите шифрование истории в middleware Inertia и вызывайте `clear_history` при выходе, как в примере выше. Тогда кнопка «Назад» не сможет восстановить эти страницы:
+
+```rust
+impl inertia::Middleware for HandleInertiaRequests {
+    // ...
+
+    fn configure(&self, config: inertia::Config) -> inertia::Config {
+        config.encrypt_history(true)
+    }
+}
+```
+
+<a name="logging-out-other-devices"></a>
+### Выход на других устройствах
+
+Чтобы завершить остальные активные сессии пользователя и сохранить вход на текущем устройстве, проверьте его текущий пароль и передайте этот пароль в `update_password`:
+
+```rust
+use laravel::auth::Auth;
+use laravel::hash::Password;
+use laravel::prelude::*;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct LogoutOtherDevices {
+    #[validate(required, current_password)]
+    password: Password,
+}
+
+pub async fn logout_other_devices(
+    auth: Auth<User>,
+    Valid(form): Valid<LogoutOtherDevices>,
+) -> laravel::Result<Redirect> {
+    auth.update_password(&form.password).await?;
+
+    Ok(Redirect::back().with("status", "You're logged out on your other devices."))
+}
+```
+
+Laravel хранит подписанный отпечаток хеша пароля пользователя в каждой сессии и в каждом cookie «Запомнить меня» и проверяет его при каждом запросе. Bcrypt генерирует новую случайную соль при каждом хешировании, поэтому после вызова `update_password` сохранённый хеш изменится, даже если сам пароль остался прежним. Laravel обновляет отпечаток на текущем устройстве, и пользователь остаётся в системе. На всех остальных устройствах при следующем запросе сессия и cookie «Запомнить меня» не пройдут проверку отпечатка, и пользователь автоматически выйдет из системы.
+
+<a name="changing-a-password"></a>
+## Смена пароля
+
+Чтобы сменить пароль вошедшего пользователя, вызовите `update_password`. Метод хеширует пароль, сохраняет хеш и оставляет пользователя в системе на текущем устройстве. Запрашивайте и текущий пароль, чтобы тот, кто найдёт разблокированный ноутбук пользователя, не смог перехватить управление аккаунтом:
+
+```rust
+use laravel::auth::Auth;
+use laravel::hash::Password;
+use laravel::prelude::*;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UpdatePassword {
+    #[validate(required, current_password)]
+    current_password: Password,
+    #[validate(required, password, confirmed)]
+    password: Password,
+}
+
+pub async fn update(
+    auth: Auth<User>,
+    Valid(form): Valid<UpdatePassword>,
+) -> laravel::Result<Redirect> {
+    auth.update_password(&form.password).await?;
+
+    Ok(Redirect::back().with("status", "Password updated."))
+}
+```
+
+Смена пароля завершает все остальные сессии пользователя и делает недействительными все остальные cookie «Запомнить меня», в том числе те, которыми пользуется злоумышленник. Это происходит при любом изменении сохранённого хеша, даже если вы сохранили его другим способом, например с помощью консольной команды.
+
+<a name="request-guards"></a>
+## Аутентификация без сохранения состояния
+
+Клиенты API, например мобильные приложения или другие серверы, обычно аутентифицируют каждый запрос с помощью Bearer token, заголовка с ключом API или подписанных учётных данных вместо cookie сессии. Для аутентификации запросов без сохранения состояния реализуйте trait `RequestGuard` для [сервиса](container.md). Его метод `user` проверяет входящий `Request` и возвращает соответствующего пользователя или `None`, если аутентифицировать запрос не удалось.
+
+Храните хеш каждого token API вместо самого token в открытом виде, чтобы утечка базы данных не раскрыла действующие учётные данные. Допустим, в таблице `users` есть столбец `api_token`, в котором хранится хеш SHA-256, вычисленный с помощью crate [`sha2`](https://docs.rs/sha2) и [`hex`](https://docs.rs/hex), установленных командой `cargo add sha2 hex`. Этот guard в `src/http/guards.rs` считывает Bearer token из заголовка `Authorization: Bearer`:
+
+```rust
+use laravel::auth::RequestGuard;
+use laravel::container::singleton;
+use laravel::prelude::*;
+use sha2::{Digest, Sha256};
+
+use crate::models::User;
+
+#[singleton]
+pub struct ApiTokens;
+
+impl RequestGuard for ApiTokens {
+    type User = User;
+
+    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+        let Some(token) = request.bearer_token() else {
+            return Ok(None);
+        };
+
+        let hash = hex::encode(Sha256::digest(token));
+
+        User::first_where(User::api_token.eq(hash)).await
+    }
+}
+```
+
+Чтобы защитить маршруты этим guard, используйте `Authenticate::via`. Он запускает guard для каждого запроса:
+
+```rust
+use laravel::auth::Authenticate;
+
+route.middleware(Authenticate::via::<ApiTokens>()).group(|route| {
+    route.get("/me", users::me);
+});
+```
+
+Если guard возвращает `None`, Laravel отвечает так же, как `Authenticate` при отсутствии аутентификации: возвращает `401` для JSON-запросов или перенаправляет на страницу входа при запросе из браузера. В остальных случаях `Authenticated<User>`, `Auth<User>` и `request.user()` дают доступ к аутентифицированному пользователю:
+
+```rust
+use laravel::prelude::*;
+
+pub async fn me(Authenticated(user): Authenticated<User>) -> Json<User> {
+    Json(user)
+}
+```
+
+Guard запроса не требует сессии, поэтому работает на маршрутах группы `api`. Поскольку сессии там нет, `login`, `attempt`, `logout` и `update_password` на этих маршрутах возвращают ошибку сервера.
+
+<a name="testing"></a>
+## Тестирование
+
+Чтобы отправить тестовый запрос от имени вошедшего пользователя, используйте `acting_as`:
+
+```rust
+use app::models::User;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_dashboard_greets_the_user(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/dashboard")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_see(&format!("Hello, {}", user.name));
+
+    Ok(())
+}
+```
+
+`acting_as` работает и на маршрутах, которые защищает [guard запроса](#request-guards). При этом guard не запускается.
+
+Чтобы протестировать сам вход, создайте пользователя с помощью фабрики и отправьте его учётные данные POST-запросом на маршрут входа:
+
+```rust
+use app::models::User;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn users_can_log_in(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { password: "password" }).await?;
+
+    let response = app
+        .post("/login")
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await;
+
+    response
+        .assert_redirect_to("/dashboard")
+        .assert_authenticated_as(&user);
+
+    app.get("/dashboard")
+        .with_cookies_from(&response)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+```
+
+`assert_authenticated` проверяет, что в сессии есть вошедший пользователь, `assert_authenticated_as(&user)` проверяет, какой именно пользователь вошёл, а `assert_guest` подтверждает, что ни один пользователь не аутентифицирован, например после отправки неверного пароля. Вызов `with_cookies_from(&response)` переносит cookie сессии из ответа в следующий запрос.
