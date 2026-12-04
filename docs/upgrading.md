@@ -1,52 +1,52 @@
-# Upgrading
+# Обновление
 
-- [Introduction](#introduction)
-- [How upgrades work](#how-upgrades-work)
-- [Running an upgrade](#running-an-upgrade)
-- [Adding the upgrade skill to an existing application](#adding-the-upgrade-skill-to-an-existing-application)
+- [Введение](#introduction)
+- [Как устроено обновление](#how-upgrades-work)
+- [Как запустить обновление](#running-an-upgrade)
+- [Добавление навыка обновления в существующее приложение](#adding-the-upgrade-skill-to-an-existing-application)
 
 <a name="introduction"></a>
-## Introduction
+## Введение
 
 > [!WARNING]
-> Laravel for Rust is currently in beta. Releases before 1.0 may include breaking changes to APIs and configuration.
+> Laravel for Rust сейчас находится на стадии бета-версии. Релизы до 1.0 могут содержать несовместимые изменения в API и конфигурации.
 
-Upgrading a Laravel for Rust application is designed to be handled by your AI coding agent. Every published release of `laravel-rust` ships its own version-matched documentation inside the crate, including a release-by-release upgrade log (`docs/upgrade.md`), and every new application includes an `upgrading-laravel-rust` [Agent Skill](development.md#project-instructions-and-skills) that knows how to bump the crate, migrate your codebase, and verify Clippy and your test suite.
+Обновление приложения Laravel for Rust устроено так, чтобы его мог выполнить ваш ИИ-агент для разработки. С каждым опубликованным релизом `laravel-rust` внутри crate поставляется документация для этой версии, включая инструкции по обновлению для каждого релиза (`docs/upgrade.md`). В каждом новом приложении есть `upgrading-laravel-rust` — [навык агента](development.md#project-instructions-and-skills), в котором описано, как обновить версию crate, перенести код проекта на новую версию и убедиться, что он проходит проверку Clippy и все тесты.
 
 <a name="how-upgrades-work"></a>
-## How upgrades work
+## Как устроено обновление
 
-Upgrades rely on two pieces working together:
+Обновление опирается на две части, которые работают вместе:
 
-- **A bundled upgrade guide (`docs/upgrade.md`).** Alongside the [version-matched reference guides](development.md#version-matched-framework-documentation) inside `laravel-rust`, each release bundles a `docs/upgrade.md` file listing every breaking API change, what to search for, before-and-after migration examples, and notable default or behavioral changes organized by release. Because it travels inside the crate itself, your agent reads the exact instructions for the release you are upgrading to rather than relying on training data or guesswork.
-- **The `upgrading-laravel-rust` skill.** Every new application includes `.agents/skills/upgrading-laravel-rust/SKILL.md`, which walks your coding agent through the full upgrade process from bumping `Cargo.toml` and `Cargo.lock` to verifying Clippy and your tests.
+- **Руководство по обновлению в составе crate (`docs/upgrade.md`).** Помимо [справочных руководств для своей версии](development.md#version-matched-framework-documentation), каждый релиз `laravel-rust` включает файл `docs/upgrade.md`. Для каждого релиза в нём перечислены все несовместимые изменения API, указано, что искать в коде, приведены примеры кода до и после миграции и описаны существенные изменения в поведении и значениях по умолчанию. Руководство поставляется в самом crate, поэтому агент читает точные инструкции для целевого релиза, не полагаясь на данные обучения или догадки.
+- **Навык `upgrading-laravel-rust`.** В каждом новом приложении есть файл `.agents/skills/upgrading-laravel-rust/SKILL.md` с инструкциями для агента на каждом этапе обновления, от смены версии в `Cargo.toml` и `Cargo.lock` до проверки кода с помощью Clippy и прогона тестов.
 
-Because `docs/upgrade.md` is organized chronologically by release, you can also jump across multiple releases in a single pass. Your agent applies every version section strictly newer than your starting version in order from oldest to newest.
+В `docs/upgrade.md` релизы идут в хронологическом порядке, поэтому можно за один проход обновиться на несколько релизов вперёд. Агент применит инструкции из всех разделов для версий строго новее исходной в порядке от самой ранней до самой поздней.
 
 <a name="running-an-upgrade"></a>
-## Running an upgrade
+## Как запустить обновление
 
-Applications created with a recent starter kit already include `.agents/skills/upgrading-laravel-rust/SKILL.md` and list it in `AGENTS.md`. To upgrade, ask your coding agent:
+В приложениях, созданных на основе недавней версии стартового набора, уже есть файл `.agents/skills/upgrading-laravel-rust/SKILL.md`, а навык указан в `AGENTS.md`. Чтобы запустить обновление, попросите своего агента:
 
 ```text
 Upgrade Laravel to the latest version.
 ```
 
-You may also ask for a specific release, such as "Upgrade Laravel to 0.2.0". Following the skill, your agent will:
+Можно также указать конкретный релиз, например «Обнови Laravel до версии 0.2.0». Следуя инструкциям навыка, агент выполнит следующие шаги:
 
-1. Record the currently resolved version of `laravel-rust`.
-2. Check crates.io for the target version, update `Cargo.toml` (preserving your enabled Cargo features when crossing `0.x` minor versions), and run `cargo update -p laravel-rust`.
-3. Locate the newly installed crate's `docs/` directory and read `docs/upgrade.md` in full.
-4. Search your application for every breaking change between your previous and target versions, apply the migrations that affect your code, and update any local `.agents/skills/` examples that changed.
-5. Format, lint, and test your application (`cargo fmt`, `cargo clippy --all-targets`, `cargo test`, and `cargo run -- route:list`), then report what changed along with any behavioral or `.env` defaults worth reviewing before you deploy.
+1. Запишет, какая версия `laravel-rust` сейчас выбрана Cargo.
+2. Проверит наличие целевой версии на crates.io, обновит `Cargo.toml` (при переходе между минорными версиями `0.x` сохранит все включённые Cargo feature) и выполнит `cargo update -p laravel-rust`.
+3. Найдёт каталог `docs/` в только что установленном crate и прочитает `docs/upgrade.md` целиком.
+4. Найдёт в приложении все места, которых касаются несовместимые изменения между прежней и целевой версиями, внесёт необходимые изменения в код и обновит затронутые примеры в локальном каталоге `.agents/skills/`.
+5. Отформатирует код приложения, проверит его линтером и запустит тесты (`cargo fmt`, `cargo clippy --all-targets`, `cargo test` и `cargo run -- route:list`), затем перечислит изменения и укажет, какое поведение по умолчанию и какие стандартные значения параметров `.env` стоит проверить перед deploy.
 
 <a name="adding-the-upgrade-skill-to-an-existing-application"></a>
-## Adding the upgrade skill to an existing application
+## Добавление навыка обновления в существующее приложение
 
-If your application was created before the `upgrading-laravel-rust` skill was added to the starter kit, paste the following prompt into your coding agent to install the skill, register it in `AGENTS.md`, and run the upgrade in one step:
+Если вы создали приложение до того, как в стартовом наборе появился навык `upgrading-laravel-rust`, отправьте своему агенту следующий запрос, чтобы за один шаг установить навык, зарегистрировать его в `AGENTS.md` и выполнить обновление:
 
 ```text
 Download https://raw.githubusercontent.com/laravel/rust/0.x/.agents/skills/upgrading-laravel-rust/SKILL.md into .agents/skills/upgrading-laravel-rust/SKILL.md, list `upgrading-laravel-rust` under the Skills section of AGENTS.md if it isn't already there, and then follow that skill to upgrade this application to the latest release of laravel-rust.
 ```
 
-Once `.agents/skills/upgrading-laravel-rust/SKILL.md` is committed to your repository, future upgrades only need a quick prompt asking your agent to upgrade Laravel.
+После того как файл `.agents/skills/upgrading-laravel-rust/SKILL.md` попадёт в commit вашего репозитория, для следующих обновлений достаточно будет коротко попросить агента обновить Laravel.

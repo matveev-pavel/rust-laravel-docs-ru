@@ -1,6 +1,6 @@
 - ## Начало работы
     - [Установка](installation.md)
-    - [Upgrading](upgrading.md)
+    - [Обновление](upgrading.md)
     - [Разработка](development.md)
     - [Конфигурация](configuration.md)
     - [Структура каталогов](structure.md)
