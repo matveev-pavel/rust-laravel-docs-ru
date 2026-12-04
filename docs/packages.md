@@ -281,7 +281,7 @@ pub async fn inspire(quotes: Inject<Quotes>) -> String {
 }
 ```
 
-Объявляйте обработчики маршрутов как `pub`. Поскольку [маршруты идентифицируются по их обработчикам](routing.md#routes-are-identified-by-their-handlers), приложения указывают путь к обработчику, чтобы сослаться на маршрут пакета, например `route!(example_package::inspire)?`.
+Объявляйте обработчики маршрутов как `pub`. Поскольку [маршруты идентифицируются по их обработчикам](routing.md#routes-are-identified-by-their-handlers), приложения указывают путь к обработчику, чтобы сослаться на маршрут пакета (например, `route!(example_package::inspire)?`).
 
 <a name="middleware"></a>
 ## Middleware
@@ -414,9 +414,14 @@ cargo package --list
 
 ```rust
 use laravel::container::Registrar;
+use laravel::foundation::ServiceProvider;
 
-fn register(&self, app: &mut Registrar) {
-    app.migrations().add(laravel::db::migrations!("database/migrations"));
+laravel::db::migrations!(fn migrations = "database/migrations");
+
+impl ServiceProvider for InspireServiceProvider {
+    fn register(&self, app: &mut Registrar) {
+        app.migrations().add(migrations());
+    }
 }
 ```
 

@@ -216,7 +216,7 @@ Listener в queue ведут себя как [job](queues.md#inside-a-job). По
 <a name="queue-options"></a>
 ### Опции queue
 
-`#[listener(queued, ..)]` поддерживает все [опции `#[job]`](queues.md#job-options), например `queue`, `tries`, `backoff` и `timeout`, а также `connection` и `delay`:
+`#[listener(queued, ..)]` поддерживает все [опции `#[job]`](queues.md#job-options) (в том числе `queue`, `tries`, `backoff` и `timeout`), а также `connection` и `delay`:
 
 ```rust
 #[listener(
@@ -233,7 +233,7 @@ pub async fn send_receipt(event: Event<OrderPlaced>) -> laravel::Result<()> {
 }
 ```
 
-Laravel определяет job в queue по пути к listener в дереве модулей, например `app::listeners::send_receipt`. Если у этого listener ещё могут быть незавершённые job в queue, перед его переименованием или перемещением задайте `name = "app::listeners::send_receipt"`, чтобы сохранить совместимость.
+Laravel определяет job в queue по пути к listener в дереве модулей (например, `app::listeners::send_receipt`). Если у этого listener ещё могут быть незавершённые job в queue, перед его переименованием или перемещением задайте `name = "app::listeners::send_receipt"`, чтобы сохранить совместимость.
 
 <a name="listener-structs"></a>
 ### Структуры listener
@@ -320,7 +320,7 @@ impl SendProfileUpdatedEmail {
 }
 ```
 
-Теперь каждый пользователь получает одно письмо через минуту после последнего обновления. Без `debounce_id` все события `Updated<User>` использовали бы один общий ключ подавления повторных запусков для всех пользователей. Чтобы listener сработал, даже если пользователь продолжает сохранять профиль без перерыва, ограничьте время ожидания с помощью `max_wait`. Вот пример: `#[listener(queued, debounce_for = 1.minutes(), max_wait = 5.minutes())]`.
+Теперь каждый пользователь получает одно письмо через минуту после последнего обновления. Без `debounce_id` все события `Updated<User>` использовали бы один общий ключ подавления повторных запусков для всех пользователей. Чтобы listener сработал, даже если пользователь продолжает сохранять профиль без перерыва, ограничьте время ожидания с помощью `max_wait` (`#[listener(queued, debounce_for = 1.minutes(), max_wait = 5.minutes())]`).
 
 Сведения о job с подавлением повторных отправок хранятся в хранилище [cache](cache.md) по умолчанию. Поэтому, если у вас несколько серверов, используйте общее хранилище, например `database` или `redis`. Подробнее об опциях подавления повторных отправок читайте в документации о [job с подавлением повторных отправок](queues.md#debounced-jobs).
 
@@ -455,7 +455,7 @@ let events = event::fake()
     .only::<OrderCancelled>();
 ```
 
-Чтобы включить fake для всех событий, кроме указанных, добавьте в цепочку вызов `.except::<T>()`, например `event::fake().except::<OrderShipped>()`.
+Чтобы включить fake для всех событий, кроме указанных, добавьте в цепочку вызов `.except::<T>()` (например, `event::fake().except::<OrderShipped>()`).
 
 <a name="testing-a-listener"></a>
 ### Тестирование одного listener

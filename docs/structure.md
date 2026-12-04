@@ -26,21 +26,21 @@
 
 | Путь | Содержимое |
 | --- | --- |
-| `Cargo.toml` | Имя проекта, его зависимости и [Cargo feature](database.md#drivers) для фреймворка, например драйвер базы данных. |
-| `build.rs` | Пересобирает приложение при добавлении миграции, поскольку при компиляции миграции включаются в исполняемый файл. |
+| `Cargo.toml` | Имя проекта, его зависимости и [Cargo feature](database.md#drivers), включая драйвер базы данных. |
+| `build.rs` | Скрипт сборки Cargo, который запускает повторную сборку при добавлении новых миграций базы данных. |
 | `.env` | [Конфигурация окружения](configuration.md#environment-configuration), например URL базы данных и ключ шифрования. |
 | `package.json` | Зависимости фронтенда и скрипты npm, например `npm run dev`. |
 | `vite.config.ts` | Конфигурация Vite с его плагинами, точкой входа фронтенда и правилами форматирования и линтера, которые применяет `npm run check`. |
-| `database/migrations/` | [Миграции](migrations.md), по одному файлу Rust на каждое изменение. |
-| `database/seeders/` | [Seeder](seeding.md), которые добавляют строки в базу данных. |
+| `database/migrations/` | [Миграции базы данных](migrations.md) приложения. |
+| `database/seeders/` | [Seeder](seeding.md) для заполнения базы начальными или тестовыми данными. |
 | `src/` | [Код приложения на Rust](#the-src-directory). |
-| `resources/` | [Исходники фронтенда](#the-resources-directory), например компоненты страниц и стили. |
-| `public/` | Файлы, которые приложение отдаёт как есть, например `favicon.ico` и ассеты из `public/build/`. |
-| `storage/` | [Файлы, которые приложение записывает](#the-storage-directory) во время работы, например загруженные файлы и log. |
+| `resources/` | [Исходники фронтенда](#the-resources-directory), в том числе компоненты страниц, представления и стили. |
+| `public/` | Общедоступные статические ассеты, в том числе `favicon.ico` и готовая сборка Vite в `public/build/`. |
+| `storage/` | [Файлы, которые записывает приложение](#the-storage-directory), например загруженные файлы и файлы log. |
 | `bootstrap/ssr/` | Сборка для [серверного рендеринга](inertia.md#server-side-rendering), которую создаёт команда `npm run build:ssr`. |
 | `tests/` | [Тесты](#the-tests-directory). |
 
-Вы можете переименовать проект в секции `[package]` файла `Cargo.toml`. Однако в секции `[lib]` оставьте имя `app`, потому что по этому имени Laravel и тесты находят код приложения, как в `use app::models::User`.
+Вы можете переименовать проект в секции `[package]` файла `Cargo.toml`. Однако в секции `[lib]` оставьте имя `app`, потому что по этому имени Laravel и тесты импортируют код приложения, как в `use app::models::User`.
 
 <a name="the-resources-directory"></a>
 ### Каталог `resources`
@@ -60,7 +60,7 @@
 
 В каталог `storage` приложение записывает файлы, а Git игнорирует его содержимое. В `storage/app/` хранятся файлы приложения, например загруженные файлы или база данных SQLite. [Диск](filesystem.md) `public` хранит файлы в `storage/app/public`. Laravel [отдаёт их](filesystem.md#the-public-disk) по пути `/storage`, поэтому пользователь может скачать аватар, сохранённый как `avatars/1.png`, по адресу `/storage/avatars/1.png`. Диск `local` хранит приватные файлы в `storage/app/private`.
 
-В production загруженные файлы обычно сохраняют в объектном хранилище. Так все серверы видят одни и те же файлы, а повторный deploy их не затрагивает. [Laravel Cloud Object Storage](filesystem.md#laravel-cloud-object-storage) работает из коробки и не требует дополнительных Cargo feature. Можно также использовать любой [S3-совместимый диск](filesystem.md#s3-compatible-disks), включив feature `s3` для Laravel.
+В production загруженные файлы обычно сохраняют не здесь, а в объектном хранилище. Так все серверы видят одни и те же файлы, а повторный deploy их не затрагивает. [Laravel Cloud Object Storage](filesystem.md#laravel-cloud-object-storage) работает из коробки и не требует дополнительных Cargo feature. Можно также использовать любой [S3-совместимый диск](filesystem.md#s3-compatible-disks), включив feature `s3` для Laravel.
 
 В `storage/logs/` хранятся файлы log, если вы используете `daily` как [канал log](logging.md#channels). По умолчанию log выводится в стандартный поток ошибок, поэтому каталог остаётся пустым, пока вы не измените эту настройку.
 
@@ -88,7 +88,7 @@
 <a name="routes-handlers-and-middleware"></a>
 ### Маршруты, обработчики и middleware
 
-В каталоге `src/routes` лежат файлы маршрутов. Большинство маршрутов стоит определять в `web.rs`. Для этих маршрутов доступны сессии, зашифрованные cookie, [защита от CSRF](csrf.md) и Inertia. Маршруты из `api.rs` работают без сохранения состояния. Laravel добавляет к их URI префикс `/api`, поэтому маршрут `/version` в `api.rs` отвечает по адресу `/api/version`. В `channels.rs` задаются права подписки на приватные [каналы broadcasting](broadcasting.md) и каналы присутствия. Файлы маршрутов подробно описаны в руководстве по [маршрутизации](routing.md#the-default-route-files).
+В каталоге `src/routes` лежат файлы маршрутов. Большинство маршрутов стоит определять в `web.rs`. Для этих маршрутов доступны сессии, зашифрованные cookie, [защита от CSRF](csrf.md) и Inertia. Маршруты из `api.rs` работают без сохранения состояния. Laravel добавляет к их URI префикс `/api`, поэтому маршрут `/version` в `api.rs` отвечает по адресу `/api/version`. В `channels.rs` задаются права подписки на приватные каналы и каналы присутствия для [broadcasting](broadcasting.md). Файлы маршрутов подробно описаны в руководстве по [маршрутизации](routing.md#the-default-route-files).
 
 Маршруты указывают на [обработчики](handlers.md) — асинхронные функции в `src/http/handlers`, которые принимают запрос и формируют ответ. Выделяйте отдельный модуль для каждого ресурса. Например, `handlers::posts` подходит для маршрутов, которые показывают список постов, выводят отдельный пост и сохраняют новые посты. В `src/http/middleware` находятся [middleware](middleware.md) приложения. Среди них `HandleInertiaRequests`, который [передаёт общие данные](inertia.md#shared-data) каждой странице, и пример функции с атрибутом `#[middleware]`, которую можно заменить.
 
