@@ -258,6 +258,19 @@ let response = client::get("https://api.example.com/events")
     .await?;
 ```
 
+Некоторые сервисы указывают секрет прямо в пути URL. Так устроены, например, входящие webhook в Discord и Slack. Вызовите `redact_url`, чтобы скрыть путь URL в trace, отладочных log, отладочном выводе и сообщениях об ошибках. От URL останутся только схема и хост (например, `https://discord.com`):
+
+```rust
+use laravel::http::client;
+use serde_json::json;
+
+client::post(webhook_url)
+    .redact_url()
+    .json(json!({ "content": "Deployed to production." }))
+    .ensure_successful()
+    .await?;
+```
+
 В приложениях, работающих в production, не держите ключи API и token в исходном коде: храните их в [собственной секции конфигурации](configuration.md#your-own-config-sections) и внедряйте эту секцию в обработчик или сервис:
 
 ```rust

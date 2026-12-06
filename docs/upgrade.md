@@ -6,6 +6,28 @@
 
 ---
 
+<a name="unreleased"></a>
+## Ещё не выпущено
+
+### Изменения поведения и необязательные правки
+
+- **Fallback-маршруты обрабатывают только `GET` и `HEAD`.** Запрос к неизвестному URI с любым другим методом теперь получает `404`. Например, так будет при отправке формы на несуществующую страницу. Laravel пропускает fallback-маршрут и его middleware, поэтому запрос больше не получает `419` от `PreventRequestForgery`. Если fallback-маршрут должен принимать другие методы, например чтобы передавать запросы другому приложению, зарегистрируйте его вместо этого через `route.any("/{*path}", ..)`.
+- **Для неизвестных URI API Laravel возвращает `404` в формате JSON.** Если в приложении зарегистрированы маршруты API, Laravel регистрирует fallback-маршрут под префиксом API. Например, запрос к `/api/missing` получает `{"message":"Not Found"}` без запуска сессии. Если в `src/routes/api.rs` задан свой fallback-маршрут, он по-прежнему используется вместо стандартного. Теперь `route:list` показывает `/api/{fallback}`.
+- **При неподходящем HTTP-методе маршруты API возвращают `405` в формате JSON.** Например, запрос `POST /api/version` к маршруту `GET` теперь получает `{"message":"Method Not Allowed"}` вместо HTML-страницы.
+- **Уберите обходные решения для fallback-маршрутов (необязательно).** Удалите `.without_middleware::<PreventRequestForgery>()` у fallback-маршрута в `src/routes/web.rs` и `route.fallback(async || laravel::abort(404))` из `src/routes/api.rs`:
+
+```rust
+// Before
+route
+    .fallback(async || laravel::abort(404))
+    .without_middleware::<PreventRequestForgery>();
+
+// After
+route.fallback(async || laravel::abort(404));
+```
+
+---
+
 <a name="v0-2-0"></a>
 ## v0.2.0
 
