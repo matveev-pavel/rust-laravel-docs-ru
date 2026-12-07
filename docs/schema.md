@@ -32,9 +32,9 @@
 
 ```rust
 // database/migrations/2026_10_27_143000_create_posts_table.rs
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("posts", |table| {
             table.id();
@@ -473,12 +473,12 @@ tx.schema()
 
 Изменение, которое выполняется мгновенно на новой таблице, может на несколько минут заблокировать активно используемую таблицу в production, если СУБД перезаписывает строки или блокирует запись. У каждой СУБД есть свои параметры, которые помогают сохранить доступ к таблицам во время изменений.
 
-В PostgreSQL создание индекса обычно блокирует запись в таблицу, пока индекс строится. Добавьте в цепочку вызов `.online()`, чтобы Laravel сгенерировал `CREATE INDEX CONCURRENTLY` и запись могла продолжаться. PostgreSQL запрещает создавать индексы таким способом внутри транзакции, поэтому создавайте их в [миграции без транзакции](migrations.md#running-a-migration-without-a-transaction), которая принимает `&AnyConnection`. Другие СУБД игнорируют `.online()`.
+В PostgreSQL создание индекса обычно блокирует запись в таблицу, пока индекс строится. Добавьте в цепочку вызов `.online()`, чтобы Laravel сгенерировал `CREATE INDEX CONCURRENTLY` и запись могла продолжаться. PostgreSQL запрещает создавать индексы таким способом внутри транзакции, поэтому создавайте их в [миграции без транзакции](migrations.md#running-a-migration-without-a-transaction), которая принимает `&Connection`. Другие СУБД игнорируют `.online()`.
 
 ```rust
-use laravel::db::AnyConnection;
+use laravel::db::Connection;
 
-pub async fn migrate(db: &AnyConnection) -> laravel::Result<()> {
+pub async fn migrate(db: &Connection) -> laravel::Result<()> {
     db.schema()
         .alter("users", |table| {
             table.index("last_seen_at").online();

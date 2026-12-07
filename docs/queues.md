@@ -124,9 +124,9 @@ laravel migrate
 
 ```rust
 // database/migrations/0001_01_01_000002_create_jobs_table.rs
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("jobs", |table| {
             table.id();

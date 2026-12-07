@@ -46,9 +46,9 @@ laravel make:migration create_posts_table
 
 ```rust
 // database/migrations/2026_10_27_143000_create_posts_table.rs
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("posts", |table| {
             table.id();
@@ -65,7 +65,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 
 Все типы столбцов, индексы и ограничения, доступные при описании таблицы, перечислены в руководстве [«Конструктор схемы»](schema.md). В миграциях можно также выполнять запросы через тот же [API запросов](database.md#raw-queries), что и в остальном приложении (например, заполнить новый столбец в существующих строках с помощью `db::query!`). Функция `migrate` выполняется в контексте приложения, поэтому ей также доступны `config()` и сервисы из контейнера.
 
-Если `migrate` принимает `&mut AnyTransaction<'_>`, Laravel выполняет миграцию и добавляет запись о ней в таблицу `migrations` в одной транзакции. В PostgreSQL и SQLite при сбое миграция полностью откатывается и не оставляет частичных изменений схемы, поэтому можно исправить файл и снова запустить `migrate`. Любой запрос через соединение, которое использует миграция, автоматически выполняется в той же транзакции.
+Если `migrate` принимает `&mut Transaction<'_>`, Laravel выполняет миграцию и добавляет запись о ней в таблицу `migrations` в одной транзакции. В PostgreSQL и SQLite при сбое миграция полностью откатывается и не оставляет частичных изменений схемы, поэтому можно исправить файл и снова запустить `migrate`. Любой запрос через соединение, которое использует миграция, автоматически выполняется в той же транзакции.
 
 В MySQL и MariaDB выполнение DDL-оператора вроде `CREATE TABLE` вызывает неявный commit транзакции. Поэтому при сбое миграции в этих СУБД изменения, внесённые предыдущими операторами, могут сохраниться. Чтобы миграции в MySQL и MariaDB не применялись частично, выносите каждое изменение таблицы в отдельный файл миграции.
 
@@ -96,9 +96,9 @@ laravel::cache::tables!();
 
 ```rust
 // database/migrations/2026_11_02_090000_drop_posts_published_at.rs
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("posts", |table| {
             table.drop_column("published_at");
@@ -115,13 +115,13 @@ Laravel отслеживает миграции по именам файлов (
 <a name="running-a-migration-without-a-transaction"></a>
 ### Выполнение миграции без транзакции
 
-Некоторые операции нельзя выполнять внутри транзакции. Одна из них — конкурентное построение индекса в PostgreSQL ([`online`](schema.md#changing-large-tables)). Когда нужно заполнить много существующих строк, часто приходится делать отдельный commit для каждой партии изменений, чтобы не держать одну долгую транзакцию. Чтобы отключить автоматическую транзакцию, укажите в сигнатуре функции `&AnyConnection` вместо `&mut AnyTransaction<'_>`.
+Некоторые операции нельзя выполнять внутри транзакции. Одна из них — конкурентное построение индекса в PostgreSQL ([`online`](schema.md#changing-large-tables)). Когда нужно заполнить много существующих строк, часто приходится делать отдельный commit для каждой партии изменений, чтобы не держать одну долгую транзакцию. Чтобы отключить автоматическую транзакцию, укажите в сигнатуре функции `&Connection` вместо `&mut Transaction<'_>`.
 
 ```rust
 // database/migrations/2026_10_27_160000_index_posts_slug.rs
-use laravel::db::AnyConnection;
+use laravel::db::Connection;
 
-pub async fn migrate(db: &AnyConnection) -> laravel::Result<()> {
+pub async fn migrate(db: &Connection) -> laravel::Result<()> {
     // A failed concurrent build leaves an invalid index behind, so drop it before trying again.
     db.query("DROP INDEX CONCURRENTLY IF EXISTS posts_slug_index").statement().await?;
 
@@ -144,9 +144,9 @@ pub async fn migrate(db: &AnyConnection) -> laravel::Result<()> {
 
 ```rust
 // database/migrations/2026_10_28_090000_index_published_posts.rs
-use laravel::db::{AnyTransaction, Driver};
+use laravel::db::{Transaction, Driver};
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     // MySQL and MariaDB have no partial indexes, so they index every row...
     let sql = match tx.driver() {
         Driver::Postgres | Driver::Sqlite => {

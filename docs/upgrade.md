@@ -9,8 +9,153 @@
 <a name="unreleased"></a>
 ## Ещё не выпущено
 
+### Несовместимые изменения API
+
+#### Единый API базы данных и удаление `laravel::db::sqlx`
+
+Laravel заменил `sqlx` собственным внутренним слоем драйверов на базе `tokio-postgres`, `mysql_async` и `rusqlite`. Вместо двух API с типами `Any*` и с обобщённым типом `Connection<DB>` теперь используется единый набор конкретных типов в `laravel::db`. Модуль `laravel::db::sqlx` и тип `laravel::db::Backend` удалены.
+
+**Что искать:** вхождения `AnyConnection`, `AnyTransaction`, `AnyQuery`, `AnyRow`, `AnyQueryResult`, `AnyResultSet`, `connection_for`, `default_connection_for`, `db::sqlx`, `sqlx::`, `PgConnectOptions`, `MySqlConnectOptions`, `SqliteConnectOptions` и `Backend` в каталогах `src/`, `database/` и `tests/`.
+
+| Было | Стало |
+| --- | --- |
+| `laravel::db::AnyConnection` | `laravel::db::Connection` |
+| `laravel::db::AnyTransaction<'_>` | `laravel::db::Transaction<'_>` |
+| `laravel::db::AnyQuery<'_>` | `laravel::db::Query<'_>` |
+| `laravel::db::AnyRow` | `laravel::db::Row` |
+| `laravel::db::AnyQueryResult` | `laravel::db::QueryResult` |
+| `laravel::db::AnyResultSet` | `laravel::db::ResultSet` |
+| `laravel::db::connection_for::<DB>(name)` | `laravel::db::connection(name)` |
+| `laravel::db::default_connection_for::<DB>()` | `laravel::db::default_connection()` |
+| `laravel::db::sqlx::AssertSqlSafe` | `laravel::db::AssertSqlSafe` |
+| `laravel::db::sqlx::Error` | `laravel::db::DatabaseError` |
+| `sqlx::postgres::PgConnectOptions` | `laravel::config::database::PostgresOptions` |
+| `sqlx::mysql::MySqlConnectOptions` | `laravel::config::database::MySqlOptions` |
+| `sqlx::sqlite::SqliteConnectOptions` | `laravel::config::database::SqliteOptions` |
+
+Измените сигнатуры функций миграций в `database/migrations/`, чтобы они принимали `&mut Transaction<'_>` или `&Connection`:
+
+```rust
+// Before (database/migrations/0001_01_01_000000_create_users_table.rs)
+use laravel::db::AnyTransaction;
+
+pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    tx.schema().create("users", |table| {
+        table.id();
+        table.string("email").unique();
+    }).await?;
+
+    Ok(())
+}
+```
+
+```rust
+// After (database/migrations/0001_01_01_000000_create_users_table.rs)
+use laravel::db::Transaction;
+
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.schema().create("users", |table| {
+        table.id();
+        table.string("email").unique();
+    }).await?;
+
+    Ok(())
+}
+```
+
+Замените `connection_for`, `default_connection_for`, `AnyConnection`, `AnyRow` и `sqlx::AssertSqlSafe` в коде приложения, репозиториях и собственных реализациях `FromRow` или `Decode`:
+
+```rust
+// Before
+use laravel::db::{self, AnyRow, FromRow};
+use laravel::db::sqlx::AssertSqlSafe;
+
+let connection = db::default_connection_for::<db::sqlx::Postgres>()?;
+
+let rows: Vec<AnyRow> = connection
+    .query(AssertSqlSafe(format!("SELECT id FROM {table}")))
+    .select()
+    .await?;
+
+impl FromRow for Summary {
+    fn from_row(row: &AnyRow) -> laravel::Result<Self> {
+        Ok(Self { id: row.try_get("id")? })
+    }
+}
+```
+
+```rust
+// After
+use laravel::db::{self, AssertSqlSafe, FromRow, Row};
+
+let connection = db::default_connection()?;
+
+let rows: Vec<Row> = connection
+    .query(AssertSqlSafe(format!("SELECT id FROM {table}")))
+    .select()
+    .await?;
+
+impl FromRow for Summary {
+    fn from_row(row: &Row) -> laravel::Result<Self> {
+        Ok(Self { id: row.try_get("id")? })
+    }
+}
+```
+
+При приведении ошибки к конкретному типу замените `sqlx::Error` на `laravel::db::DatabaseError` и вызывайте `as_server_error()` (или используйте helper `db::is_unique_violation`, `db::is_foreign_key_violation`, `db::is_check_violation` и `db::is_lost_connection`):
+
+```rust
+// Before
+if let Some(error) = err.downcast_ref::<laravel::db::sqlx::Error>() {
+    if let Some(db_error) = error.as_database_error() {
+        let code = db_error.code();
+    }
+}
+```
+
+```rust
+// After
+if let Some(error) = err.downcast_ref::<laravel::db::DatabaseError>() {
+    if let Some(server) = error.as_server_error() {
+        let code = server.code.as_deref();
+    }
+}
+```
+
+Если приложение настраивает соединения в коде через `ConnectionConfig::postgres`, `ConnectionConfig::mysql`, `ConnectionConfig::mariadb` или `ConnectionConfig::sqlite`, замените типы параметров соединения из `sqlx` на типы Laravel из `laravel::config::database`:
+
+```rust
+// Before
+use laravel::config::database::ConnectionConfig;
+use laravel::db::sqlx::postgres::{PgConnectOptions, PgSslMode};
+
+let config = ConnectionConfig::postgres(
+    PgConnectOptions::new()
+        .host("db.internal")
+        .database("app")
+        .ssl_mode(PgSslMode::VerifyFull),
+);
+```
+
+```rust
+// After
+use laravel::config::database::{ConnectionConfig, PostgresOptions, SslMode};
+
+let config = ConnectionConfig::postgres(
+    PostgresOptions::new()
+        .host("db.internal")
+        .database("app")
+        .ssl_mode(SslMode::VerifyFull),
+);
+```
+
+Настройка через URL (`DATABASE_URL` и `ConnectionConfig::url(...)`) не изменилась. Если вы добавили `sqlx` в `Cargo.toml` только для обращения к типам, которые реэкспортирует Laravel, удалите эту зависимость.
+
+---
+
 ### Изменения поведения и необязательные правки
 
+- **Cache операторов с учётом типов, планы запросов и собственные перечисления PostgreSQL.** Соединения сохраняют значение `plan_cache_mode` по умолчанию (`auto`) и помещают подготовленные операторы в cache по тексту SQL и типам параметров. Если DDL делает сохранённый план недействительным (`0A000` или `26000`), соединение повторяет запрос один раз при условии, что он выполняется вне транзакции. Если из-за неравномерного распределения значений в столбцах или из-за частичных индексов приложению при каждом выполнении запроса нужен план с учётом значений параметров, задайте `.initialize("SET plan_cache_mode = 'force_custom_plan'")` при настройке соединения. Чтобы использовать неименованные операторы с пулерами соединений в режиме транзакций, например с PgBouncer, добавьте `statement_cache_capacity=0` в URL соединения (или вызовите `.statement_cache_capacity(0)` у `PostgresOptions`). Для столбцов типа `ENUM` в PostgreSQL можно передавать строки Rust и значения типов с `#[derive(Enum)]` как параметры запроса и использовать их при пагинации по курсору без ручного приведения типов.
 - **Fallback-маршруты обрабатывают только `GET` и `HEAD`.** Запрос к неизвестному URI с любым другим методом теперь получает `404`. Например, так будет при отправке формы на несуществующую страницу. Laravel пропускает fallback-маршрут и его middleware, поэтому запрос больше не получает `419` от `PreventRequestForgery`. Если fallback-маршрут должен принимать другие методы, например чтобы передавать запросы другому приложению, зарегистрируйте его вместо этого через `route.any("/{*path}", ..)`.
 - **Для неизвестных URI API Laravel возвращает `404` в формате JSON.** Если в приложении зарегистрированы маршруты API, Laravel регистрирует fallback-маршрут под префиксом API. Например, запрос к `/api/missing` получает `{"message":"Not Found"}` без запуска сессии. Если в `src/routes/api.rs` задан свой fallback-маршрут, он по-прежнему используется вместо стандартного. Теперь `route:list` показывает `/api/{fallback}`.
 - **При неподходящем HTTP-методе маршруты API возвращают `405` в формате JSON.** Например, запрос `POST /api/version` к маршруту `GET` теперь получает `{"message":"Method Not Allowed"}` вместо HTML-страницы.

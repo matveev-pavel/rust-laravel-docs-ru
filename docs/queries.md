@@ -722,7 +722,7 @@ let popular = db::table("posts").filter(db::raw!("views > {views}") & col("draft
 Если нужно динамически собрать строку SQL во время выполнения, убедитесь, что в ней нет недоверенных пользовательских данных, и оберните её в `AssertSqlSafe`. Laravel вставит строку как есть, без привязки параметров:
 
 ```rust
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 
 let latest = true;
 let function = if latest { "max" } else { "min" };

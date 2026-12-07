@@ -6,7 +6,7 @@
     - [SQLite](#sqlite)
     - [Настройка дополнительных соединений](#defining-more-connections)
     - [Точность времени](#time-precision)
-    - [Параметры драйвера](#typed-options-and-session-policy)
+    - [Параметры соединения и инициализация сессии](#typed-options-and-session-policy)
 - [Выполнение запросов](#raw-queries)
     - [Выполнение запроса на выборку](#running-a-select-query)
     - [Выполнение операторов вставки, обновления и удаления](#running-insert-update-and-delete-statements)
@@ -29,13 +29,12 @@
 - [Соединения для чтения и записи](#read-and-write-connections)
     - [Защита от чтения устаревших данных в следующих запросах](#preventing-stale-database-reads)
 - [Отслеживание запросов](#query-diagnostics)
-- [Прямая работа с SQLx](#native-sqlx-access)
 - [Тестирование](#testing)
 
 <a name="introduction"></a>
 ## Введение
 
-Почти каждое современное веб-приложение работает с базой данных. Laravel построен на [SQLx](https://github.com/launchbadge/sqlx) и штатно поддерживает PostgreSQL, MySQL, MariaDB и SQLite. С этими базами данных можно работать напрямую на SQL через `db::query!`, через [построитель запросов](queries.md) с цепочками методов или через [модели](models.md).
+Почти каждое современное веб-приложение работает с базой данных. Laravel штатно поддерживает PostgreSQL, MySQL, MariaDB и SQLite. С этими базами данных можно работать напрямую на SQL через `db::query!`, через [построитель запросов](queries.md) с цепочками методов или через [модели](models.md).
 
 Большинство запросов приложения выполняется через модели и построитель запросов. Из этого руководства вы узнаете, как настроить соединения с базой данных, работать с транзакциями и репликами для чтения и писать запросы напрямую на SQL, когда так их проще понять. Как создавать и изменять таблицы, описано в разделе [«Миграции»](migrations.md).
 
@@ -148,27 +147,20 @@ database.add_connection(
 > Если вы меняете `DB_TIME_PRECISION` в приложении, где уже выполнялись миграции, напишите новую миграцию, чтобы обновить существующие столбцы для времени через `.precision(n).change()`.
 
 <a name="typed-options-and-session-policy"></a>
-### Параметры драйвера
+### Параметры соединения и инициализация сессии
 
-Если нужно настроить TLS, Unix-сокеты или другие параметры, которые нельзя задать в URL, создайте соединение в `src/config/database.rs` с помощью параметров SQLx для вашего драйвера. Метод `initialize` выполняет SQL каждый раз, когда пул открывает новое соединение:
+Настраивайте TLS, тайм-ауты и параметры конкретного драйвера через параметры строки запроса в URL (например, `sslmode=require` для PostgreSQL, `ssl-mode=REQUIRED` для MySQL или `journal_mode=wal` и `busy_timeout=5000` для SQLite). Если нужно выполнять SQL-операторы каждый раз, когда пул открывает новое физическое соединение, вызовите `initialize` в `src/config/database.rs`:
 
 ```rust
 use laravel::config::database::{ConnectionConfig, Database};
 use laravel::config::{self, Env};
-use laravel::db::sqlx::postgres::{PgConnectOptions, PgSslMode};
 
 #[config::section]
 fn database(env: &Env) -> Database {
     let mut database = Database::from_env(env);
 
-    let postgres = ConnectionConfig::postgres(
-        PgConnectOptions::new()
-            .host("db.internal")
-            .username("app")
-            .database("app")
-            .ssl_mode(PgSslMode::Require),
-    )
-    .initialize("SET search_path TO app, public");
+    let postgres = ConnectionConfig::new(env.string("DATABASE_URL"))
+        .initialize("SET search_path TO app, public");
 
     database.add_connection("postgres", postgres);
 
@@ -176,7 +168,9 @@ fn database(env: &Env) -> Database {
 }
 ```
 
-`ConnectionConfig::mysql`, `ConnectionConfig::mariadb` и `ConnectionConfig::sqlite` принимают параметры, заданные таким же способом. Если вы заменяете соединение по умолчанию соединением с параметрами драйвера и хотите задать свой размер пула или точность времени, вызовите `max_connections` или `time_precision` прямо в цепочке методов `ConnectionConfig`.
+Если при замене соединения по умолчанию в коде стандартные значения не подходят, задайте нужные значения для `max_connections`, `time_precision` и других полей в `ConnectionConfig`.
+
+В PostgreSQL сохраняется значение `plan_cache_mode` по умолчанию (`auto`). При первых пяти выполнениях подготовленного оператора PostgreSQL использует индивидуальные планы, а затем переходит на общий план, если считает, что тот обходится не дороже. Эта настройка подходит большинству приложений. Если после нескольких выполнений запрос начинает работать медленнее и в нём задействован столбец с сильно неравномерным распределением значений, частичный индекс или условие `LIKE` с префиксом, можно принудительно включить индивидуальные планы для конкретного соединения через `initialize("SET plan_cache_mode = 'force_custom_plan'")`. Если вы подключаетесь через PgBouncer или другой диспетчер пула соединений в режиме транзакций, добавьте `statement_cache_capacity=0` в URL соединения (или вызовите `.statement_cache_capacity(0)` у `PostgresOptions`), чтобы Laravel использовал безымянные операторы.
 
 <a name="raw-queries"></a>
 ## Выполнение запросов
@@ -394,13 +388,13 @@ struct Subscriber {
 Для собственных преобразований, например чтобы прочитать имя часового пояса IANA из текстового столбца и преобразовать его в `TimeZone`, реализуйте `db::Decode`. Аргумент `index` — позиция столбца в строке с отсчётом от нуля. Передайте её в `row.try_get`, чтобы прочитать исходное значение из базы данных:
 
 ```rust
-use laravel::db::{AnyRow, Decode};
+use laravel::db::{Decode, Row};
 use laravel::time::tz::TimeZone;
 
 struct UserTimeZone(TimeZone);
 
 impl Decode for UserTimeZone {
-    fn decode(row: &AnyRow, index: usize) -> laravel::Result<Self> {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
         let name: String = row.try_get(index)?;
 
         Ok(Self(TimeZone::get(&name)?))
@@ -445,7 +439,7 @@ let user = db::query!("UPDATE users SET name = {name} WHERE id = {id} RETURNING 
 | `UPDATE` | `update_returning_as` | `update_returning_all_as` |
 | `DELETE` | `delete_returning_as` | `delete_returning_all_as` |
 
-У каждого метода есть вариант без преобразования строк в структуры и без суффикса `_as` (`insert_returning` или `update_returning_all`). Такие методы возвращают значения `AnyRow`, которые можно читать через `try_get`:
+У каждого метода есть вариант без преобразования строк в структуры и без суффикса `_as` (`insert_returning` или `update_returning_all`). Такие методы возвращают значения `Row`, которые можно читать через `try_get`:
 
 ```rust
 if let Some(row) = db::query!(
@@ -1075,39 +1069,6 @@ use laravel::time::ToSpan;
 ```
 
 Listener получает `QueryInfo` для каждого успешного запроса на любом соединении, включая операции в [транзакциях](#transactions) (начало, commit, откат и создание точек сохранения). В этой структуре доступны поля `connection`, `sql`, `elapsed`, `location` и `bindings`. У каждого элемента `query.bindings` поле `type_name` содержит имя типа параметра в Rust, а поле `value` по умолчанию имеет значение `None`, чтобы пароли и token не попадали в log.
-
-<a name="native-sqlx-access"></a>
-## Прямая работа с SQLx
-
-Если нужна возможность, для которой в Laravel нет обёртки (например, тип, доступный только в одной СУБД), используйте SQLx напрямую. Laravel реэкспортирует его как `laravel::db::sqlx`. Функции `db::default_connection_for` и `db::connection_for` возвращают соединение для конкретного драйвера. Запросы через такое соединение привязывают значения методом `bind` и возвращают строки в типах самого SQLx:
-
-```rust
-use laravel::db::{self, sqlx::{Postgres, Row}};
-
-let connection = db::default_connection_for::<Postgres>()?;
-
-let rows = connection
-    .query("SELECT name FROM users WHERE tags @> $1")
-    .bind(vec!["beta"])
-    .select()
-    .await?;
-
-let names = rows.iter().map(|row| row.try_get("name")).collect::<Result<Vec<String>, _>>()?;
-```
-
-PostgreSQL нумерует места подстановки параметров: `$1`, `$2` и так далее. В MySQL и SQLite для них используется `?`. Чтобы вызвать функции запросов самого SQLx, возьмите соединение SQLx из пула через `acquire`. При уничтожении соединение вернётся в пул, поэтому уничтожьте его сразу после использования:
-
-```rust
-let mut native = connection.acquire().await?;
-
-let count: i64 = db::sqlx::query_scalar("SELECT count(*) FROM users")
-    .fetch_one(&mut *native)
-    .await?;
-```
-
-Если вы начали транзакцию через такое соединение, выполняйте запросы SQLx через `tx.native()`, чтобы они вошли в транзакцию.
-
-Для запросов через соединение SQLx не срабатывают listener запросов Laravel и не действует закрепление чтения за основной базой после записи. Если этот режим включён, после записи через соединение SQLx вызовите `connection.set_record_modification_state(true)`.
 
 <a name="testing"></a>
 ## Тестирование
