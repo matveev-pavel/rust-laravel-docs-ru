@@ -295,6 +295,19 @@ let users = db::query!("SELECT * FROM users WHERE role IN ({...roles})")
 
 Если список пуст, возвращается ошибка, а запрос не выполняется. Проверяйте список заранее, если он получен из входных данных. Не используйте захват внутри кавычек и комментариев SQL. Чтобы записать фигурную скобку как обычный символ, используйте `{{` или `}}`.
 
+> [!NOTE]
+> При привязке строк, значений `Ulid`, JSON и `Vector` SQL-тип определяет сама PostgreSQL. Поэтому встроенные перечисления PostgreSQL, `citext` и индексы по `char(n)` работают без приведения типов. Если в SQL-выражении нет столбца или оператора, по которому PostgreSQL может определить тип (например, в `concat('%', {search}, '%')` или `({status} IS NULL OR status = {status})`), явно приведите параметр к нужному типу в SQL:
+>
+> ```rust
+> let search = "taylor";
+>
+> let users = db::query!(
+>     "SELECT * FROM users WHERE name ILIKE concat('%', {search}::text, '%')"
+> )
+> .select()
+> .await?;
+> ```
+
 <a name="bulk-row-expansion"></a>
 #### Вставка нескольких строк
 
