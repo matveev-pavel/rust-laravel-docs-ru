@@ -852,31 +852,34 @@ Application::configure()
 <a name="expired-pages"></a>
 ### Страницы с истёкшим сроком действия
 
-Если запрос не проходит [защиту от CSRF](csrf.md#how-laravel-protects-your-application), сервер возвращает ответ `419 Page Expired`. Современные браузеры при работе по HTTPS проходят проверку источника, но при обычном HTTP или в старом браузере пользователь получит `419`, если его сессия истекла, пока форма оставалась открытой. Защита от CSRF срабатывает до `HandleInertiaRequests`, поэтому Laravel рендерит встроенную страницу `419`, а клиент Inertia показывает её в модальном окне поверх формы.
+Если запрос не проходит [защиту от CSRF](csrf.md#how-laravel-protects-your-application), сервер возвращает ошибку с кодом `403` и типом `TokenMismatch`. Современные браузеры при работе по HTTPS проходят проверку источника, но при обычном HTTP или в старом браузере пользователь получит ошибку из-за несовпадения token, если его сессия истекла, пока форма оставалась открытой. Защита от CSRF срабатывает до `HandleInertiaRequests`, поэтому Laravel рендерит встроенную страницу `403`, а клиент Inertia показывает её в модальном окне поверх формы.
 
-Чтобы пользователю было удобнее продолжить, перенаправьте его обратно к форме и покажите уведомление. Для этого зарегистрируйте [функцию для изменения ответа](errors.md#adjusting-every-error-response) в `src/app.rs`:
+Чтобы пользователю было удобнее продолжить, перенаправьте его обратно к форме и покажите уведомление. Для этого зарегистрируйте [функцию рендеринга ошибки](errors.md#rendering-errors) для `TokenMismatch` в `src/app.rs`:
 
 ```rust
+use laravel::http::middleware::TokenMismatch;
 use laravel::prelude::*;
 
 Application::configure()
     .with_errors(|errors, _| {
-        errors.respond(|response, _error, request| {
-            if response.status() == 419 && request.header("X-Inertia").is_some() {
-                return Redirect::back()
-                    .status(303)
-                    .with("status", "The page expired. Please try again.")
-                    .into_response();
+        errors.render(|_: &TokenMismatch, request, _| {
+            if request.header("X-Inertia").is_some() {
+                return Some(
+                    Redirect::back()
+                        .status(303)
+                        .with("status", "The page expired. Please try again."),
+                );
             }
 
-            response
+            None
         });
     })
 ```
 
-Сохраните и проверку заголовка `X-Inertia`, и код состояния `303`:
+Сохраните все три элемента этой функции рендеринга:
 
-- Проверка `X-Inertia` ограничивает перенаправление переходами через Inertia. Клиенты, ожидающие JSON, по-прежнему получают ответ `419` в формате JSON, а при отправке формы с другого сайта по-прежнему возвращается страница ошибки.
+- Обработка только `TokenMismatch` ограничивает перенаправление случаями, когда не совпадает CSRF token. Остальные ответы `403`, например при отказе в доступе, Laravel рендерит как обычно.
+- Проверка `X-Inertia` ограничивает перенаправление переходами через Inertia. Клиенты, ожидающие JSON, по-прежнему получают ответ `403` в формате JSON, а при отправке формы с другого сайта по-прежнему возвращается страница ошибки.
 - Код `303` указывает браузеру выполнить перенаправление запросом `GET`. Поскольку `HandleInertiaRequests` ещё не выполнялся, Laravel не успел заменить `302` на `303` для запросов `PUT`, `PATCH` или `DELETE`. При ответе `302` браузер повторил бы запрос с исходным методом.
 
 Поскольку `HandleInertiaRequests` ещё не выполнялся, сохраните уведомление через `Redirect::with` как [флеш-данные сессии](session.md#flash-data). Чтобы показать уведомление, прочитайте `status` из сессии в `HandleInertiaRequests::share`. Целевая страница получит уведомление в `props.status`. В поле `flash` его не будет:
@@ -887,6 +890,19 @@ async fn share(&self, request: &Request) -> laravel::Result<Props> {
         status => request.session()?.get::<String>("status"),
     })
 }
+```
+
+Если вы хотите обработать истечение срока действия формы на фронтенде и оставить пользователя на странице с несохранёнными данными, подпишитесь на событие Inertia `httpException` в `resources/js/app.tsx` и проверьте заголовок `X-CSRF-Error`, который Laravel отправляет при несовпадении token:
+
+```tsx
+import { router } from "@inertiajs/react";
+
+router.on("httpException", (event) => {
+    if (event.detail.response.headers["x-csrf-error"] === "token-mismatch") {
+        event.preventDefault();
+        // Show a notice or dialog prompting the user to refresh...
+    }
+});
 ```
 
 <a name="history-encryption"></a>
