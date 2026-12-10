@@ -62,7 +62,7 @@ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://o123456.ingest.us.sentry.io/api/78910
 OTEL_EXPORTER_OTLP_TRACES_HEADERS="x-sentry-auth=sentry sentry_key=your-public-key"
 ```
 
-Если хотите отправлять в Sentry ещё и ошибки, прочитайте раздел о [Sentry](logging.md#sentry) в руководстве по logging.
+Если предпочитаете отправлять trace, ошибки и записи log через SDK самого Sentry без включения feature `opentelemetry`, прочитайте раздел о [Sentry](logging.md#sentry) в руководстве по logging.
 
 <a name="sampling"></a>
 ### Выборка trace

@@ -286,26 +286,46 @@ LOG_LEVEL=info,laravel::request=debug
 <a name="sentry"></a>
 ### Sentry
 
-Чтобы отправлять ошибки в [Sentry](https://sentry.io), добавьте в `Cargo.toml` crate `sentry` с feature `tracing` и crate `tracing-subscriber`. Затем зарегистрируйте слой `tracing` для отправки ошибок в Sentry и инициализируйте Sentry в hook загрузки в `src/app.rs`:
+Чтобы отправлять ошибки, trace и записи из log в [Sentry](https://sentry.io), добавьте в `Cargo.toml` crate `sentry` с feature `tracing` и crate `tracing-subscriber`:
+
+```toml
+[dependencies]
+sentry = { version = "0.49", features = ["tracing"] }
+tracing-subscriber = "0.3"
+```
+
+Затем зарегистрируйте слои `tracing` для Sentry и инициализируйте Sentry в hook загрузки в `src/app.rs`:
 
 ```rust
 // src/app.rs
 use laravel::prelude::*;
+use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::LevelFilter;
 
 Application::configure()
     .with_logging(|logging, _| {
-        logging.layer(
-            sentry::integrations::tracing::layer().with_filter(LevelFilter::ERROR),
-        );
+        logging
+            .layer(SpanLayer::new().with_filter(LevelFilter::DEBUG))
+            .layer(LogLayer::new().with_filter(LevelFilter::INFO))
+            .layer(ErrorLayer::new().with_filter(LevelFilter::ERROR));
     })
     .with_services(|app| {
-        app.singleton(|_| async { Ok(sentry::init(sentry::ClientOptions::new())) });
+        app.singleton(|_| async {
+            Ok(sentry::init(sentry::ClientOptions::new().traces_sample_rate(1.0)))
+        });
     })
     .booted(|app| async move { app.resolve::<sentry::ClientInitGuard>().await.map(drop) })
 ```
 
+Каждый слой обрабатывает свой тип сигналов:
+
+- `SpanLayer` записывает каждый запрос, консольную команду и job в queue как отдельный trace. Имя trace определяется маршрутом, например `GET /users/{user}`. Запросы к базе данных, операции с cache и исходящие HTTP-запросы становятся дочерними span. Фильтр `DEBUG` включает span для базы данных, cache и Redis.
+- `LogLayer` пересылает в log Sentry записи уровня `info` и выше и связывает их с активным trace.
+- `ErrorLayer` создаёт в Sentry карточку ошибки для каждой строки log уровня `error`. Так Sentry получает и необработанные сбои сервера, и ошибки, которые вы сами записываете в log.
+
+При `traces_sample_rate`, равном `1.0`, Sentry собирает все trace. Чтобы ограничить объём данных в production, уменьшите это значение (например, `0.1` соответствует 10%).
+
 Инициализируйте Sentry в hook загрузки, а не в `main`. Laravel загружает переменные из файла `.env` в окружение процесса прямо перед загрузкой приложения, поэтому `sentry::init` получает заданное там значение `SENTRY_DSN`. Если хранить `ClientInitGuard` в контейнере сервисов, Sentry при завершении приложения отправит все накопившиеся события. Так ошибки из консольных команд, которые быстро завершаются, не потеряются.
 
-Обработчик ошибок записывает каждый сбой сервера на уровне `error`, поэтому Sentry получает и эти сбои, и ошибки, которые вы сами записываете в log. Учтите, что слой Sentry не включает автоматически значения, которые вы [добавили в контекст запроса](#adding-context). Чтобы включить в сообщения эти значения контекста или пересылать сведения о сбоях в сервис без такого слоя, зарегистрируйте [функцию, которая сообщает об ошибках](errors.md#reporting-errors), и считывайте эти значения с помощью `context::all()`.
+Учтите, что слои Sentry не включают автоматически значения, которые вы [добавили в контекст запроса](#adding-context). Чтобы включить в сообщения эти значения контекста или пересылать сведения о сбоях в сервис без такого слоя, зарегистрируйте [функцию, которая сообщает об ошибках](errors.md#reporting-errors), и считывайте эти значения с помощью `context::all()`.
