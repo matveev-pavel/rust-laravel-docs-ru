@@ -236,6 +236,7 @@ route.get("/archive/{year?}/{month?}", archive::show);
 
 ```rust
 use laravel::prelude::*;
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub struct ArchiveParams {
@@ -260,6 +261,7 @@ pub async fn show(Params(params): Params<ArchiveParams>) -> String {
 
 ```rust
 use laravel::prelude::*;
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -305,6 +307,7 @@ let post: Post = request.model("post").await?;
 
 ```rust
 use laravel::prelude::*;
+use serde::Deserialize;
 
 use crate::models::Post;
 

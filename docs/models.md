@@ -528,6 +528,7 @@ let posts = Post::query()
 | Метод | Столбцы | SQL |
 | --- | --- | --- |
 | `eq`, `ne`, `lt`, `le`, `gt`, `ge` | Любой столбец | `=`, `<>`, `<`, `<=`, `>`, `>=` |
+| `is_distinct_from(value)` | Любой столбец | Аналог `<>`, в котором NULL считается равным только NULL, например `is distinct from` в PostgreSQL |
 | `is_in(values)`, `is_not_in(values)` | Любой столбец | `in (...)`, `not in (...)`. С пустым списком `is_in` не находит ни одной строки, а `is_not_in` находит все. При использовании [подзапроса](#comparing-with-subqueries) условие проверяется по строкам, которые он возвращает |
 | `between(low, high)` | Любой столбец | `between ... and ...` |
 | `is_null()`, `is_not_null()` | Столбцы типа `Option<T>` | `is null`, `is not null` |

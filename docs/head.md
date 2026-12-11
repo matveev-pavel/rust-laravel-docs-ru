@@ -346,6 +346,7 @@ head::merge(
 
 ```rust
 use laravel::head::schema::Schema;
+use serde::Serialize;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

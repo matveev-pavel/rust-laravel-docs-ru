@@ -515,7 +515,7 @@ pub async fn update(
 }
 ```
 
-Значение JSON должно десериализоваться в тип, который ожидает feature flag (для значения `"seafoam-green"` результатом будет `ButtonColor::SeafoamGreen`). Если значение недопустимо, Laravel вернёт ответ с кодом `422` и именем feature flag, а хранилище останется без изменений. Чтобы получить список всех feature flag, определённых в приложении, вызовите `feature::defined()`.
+Значение JSON должно десериализоваться в тип, который ожидает feature flag (`true` подходит для feature flag типа `bool`, а для значения `"seafoam-green"` результатом будет `ButtonColor::SeafoamGreen`). Если значение недопустимо, Laravel вернёт ответ с кодом `422` и именем feature flag, а хранилище останется без изменений. Чтобы получить список всех feature flag, определённых в приложении, вызовите `feature::defined()`.
 
 <a name="custom-stores"></a>
 ## Собственные хранилища

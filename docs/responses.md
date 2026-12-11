@@ -50,6 +50,7 @@ pub fn routes(route: &mut Router) {
 
 ```rust
 use laravel::prelude::*;
+use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct Health {
@@ -681,6 +682,7 @@ EventStream::new(events).without_end_event();
 
 ```rust
 use laravel::prelude::*;
+use serde::Serialize;
 
 pub struct Accepted<T>(pub T);
 

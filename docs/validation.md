@@ -182,6 +182,7 @@ pub struct EditProfile {
 
 ```rust
 use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -860,6 +861,7 @@ pub async fn import(Authenticated(user): Authenticated<User>) -> laravel::Result
 ```rust
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize, Enum)]
 #[serde(rename_all = "snake_case")]

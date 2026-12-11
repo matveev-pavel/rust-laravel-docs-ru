@@ -56,7 +56,7 @@ SESSION_ENCRYPT=false
 <a name="the-database-session-table"></a>
 ### Таблица сессий в базе данных
 
-Драйвер `database` хранит сессии в таблице `sessions`. В новых приложениях эту таблицу создаёт начальная миграция вместе с таблицей `users`. Если в вашем приложении такой таблицы ещё нет, добавьте [миграцию](migrations.md) с одним макросом `session::table!`. Он создаст таблицу.
+Драйвер `database` хранит сессии в таблице `sessions`. В новых приложениях есть миграция, которая создаёт эту таблицу. Если в вашем приложении такой таблицы ещё нет, добавьте [миграцию](migrations.md) с одним макросом `session::table!`. Он создаст таблицу.
 
 ```rust
 // database/migrations/2026_01_01_000000_create_sessions_table.rs
@@ -73,7 +73,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("sessions", |table| {
             table.string("id").primary();
-            table.big_integer("user_id").nullable().index();
+            table.foreign_id("user_id").nullable().index();
             table.string("ip_address").length(45).nullable();
             table.text("user_agent").nullable();
             table.long_text("payload");

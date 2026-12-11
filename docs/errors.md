@@ -397,6 +397,20 @@ errors.report_all(|error| {
 });
 ```
 
+По умолчанию Laravel собирает трассировки стека только при `APP_DEBUG=true`. Если обработчику сообщений об ошибках нужны трассировки стека в production, включите `capture_backtraces` внутри `with_errors` и получите кадры стека через `error.frames()`.
+
+```rust
+errors
+    .capture_backtraces(true)
+    .report_all(|error| {
+        let frames = error.frames();
+
+        // ...
+    });
+```
+
+Laravel собирает трассировки стека только для сбоев с кодом `5xx` и перехваченных паник. Для клиентских ошибок с кодом `4xx` он их не собирает. При `APP_DEBUG=false` Laravel не включает трассировки стека в HTTP-ответы. Чтобы в сборках release были доступны имена исходных файлов и номера строк, добавьте `debug = "line-tables-only"` в секцию `[profile.release]` файла `Cargo.toml`.
+
 Если сервис отслеживания ошибок интегрируется с `tracing`, как Sentry, отдельный обработчик сообщений об ошибках не нужен. Laravel записывает каждый сбой в log с уровнем `error`, поэтому достаточно [подключить слой трассировки сервиса](logging.md#sentry), чтобы тот автоматически получал сведения обо всех сбоях.
 
 <a name="ignoring-errors-by-type"></a>
@@ -484,6 +498,7 @@ errors.dont_flash(["ssn", "card.number", "card.cvc"]);
 | `downcast_ref::<PaymentError>()` | Ссылку на исходную ошибку, если она имеет тип `PaymentError`. |
 | `chain()` | Сообщения контекста, а за ними саму ошибку и её причины. |
 | `location()` | Место, где была создана ошибка (например, `src/http/handlers/orders.rs:42:31`). |
+| `frames()` | Кадры стека типа `Frame` с полями `function`, `file`, `line`, `column` и `in_app`, начиная с последнего вызова, или один кадр по данным `location()`. |
 
 <a name="testing-errors"></a>
 ## Тестирование ошибок

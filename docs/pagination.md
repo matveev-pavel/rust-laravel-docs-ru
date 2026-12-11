@@ -365,7 +365,7 @@ let users = User::query()
 ]
 ```
 
-`SimplePaginator` не включает в JSON поля `last_page`, `last_page_url`, `links` и `total`. `CursorPaginator` сериализует поля `data`, `path`, `per_page`, `next_cursor`, `next_page_url`, `prev_cursor` и `prev_page_url`.
+`SimplePaginator` не включает в JSON поля `last_page`, `last_page_url`, `links` и `total`. В результат входит поле `current_page_url`. `CursorPaginator` сериализует поля `data`, `path`, `per_page`, `next_cursor`, `next_page_url`, `prev_cursor` и `prev_page_url`.
 
 <a name="rendering-links-in-views"></a>
 ### Рендеринг ссылок в представлениях

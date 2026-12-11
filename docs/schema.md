@@ -148,6 +148,7 @@ tx.schema().drop_if_exists("drafts").await?;
 | `timestamp` | Момент времени, который Laravel записывает в UTC. В PostgreSQL используется `timestamp`, а в MySQL, MariaDB и SQLite — `datetime` |
 | `timestamps()` | Метки времени `created_at` и `updated_at`, допускающие NULL |
 | `soft_deletes()` | Метка времени `deleted_at`, допускающая NULL |
+| `timestamp_tz`, `timestamps_tz()`, `soft_deletes_tz()` | Те же столбцы с часовым поясом. В PostgreSQL используется `timestamp with time zone`, а в остальных СУБД тип тот же, что и у `timestamp` |
 | `year` | Год |
 | `binary` | Двоичные данные |
 | `uuid`, `ulid` | UUID или ULID |
@@ -170,7 +171,7 @@ tx.schema().drop_if_exists("drafts").await?;
 | `json`, `jsonb` | `serde_json::Value` или ваш собственный тип в `db::Json<T>` |
 | `date` | `laravel::time::civil::Date` |
 | `time`, `time_tz` | `laravel::time::civil::Time` |
-| `timestamps()`, `soft_deletes()` и остальные типы даты и времени | `laravel::time::Timestamp` или `civil::DateTime` для времени без привязки к часовому поясу |
+| `timestamps()`, `soft_deletes()`, их варианты с `_tz` и остальные типы даты и времени | `laravel::time::Timestamp` или `civil::DateTime` для времени без привязки к часовому поясу |
 | `year` | `i32` |
 | `binary` | `Vec<u8>` |
 | `uuid`, `foreign_uuid` | `laravel::str::Uuid` |
