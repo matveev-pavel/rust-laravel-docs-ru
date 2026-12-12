@@ -234,6 +234,8 @@ if !user.has_verified_email() {
 }
 ```
 
+Для обобщённого типа пользователя, например в коде пакета, вызовите `auth::has_verified_email(&user)`. Эта функция также возвращает `true`, если у типа пользователя нет derive `MustVerifyEmail`.
+
 <a name="changing-the-email"></a>
 ## Смена адреса пользователя
 

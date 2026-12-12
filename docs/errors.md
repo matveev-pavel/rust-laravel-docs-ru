@@ -19,6 +19,7 @@
     - [Игнорирование ошибок по типу](#ignoring-errors-by-type)
     - [Формирование ответов при ошибках](#rendering-errors)
     - [Изменение всех ответов об ошибках](#adjusting-every-error-response)
+    - [Форматирование JSON-ответов об ошибках](#formatting-json-error-responses)
     - [Исключение полей из ранее введённых данных](#keeping-input-out-of-old-input)
     - [Ошибки из пакетов](#errors-from-packages)
     - [Получение сведений об ошибке](#inspecting-errors)
@@ -471,6 +472,42 @@ errors.respond(|response, _error, _request| {
     response.with_header("cache-control", "no-store")
 });
 ```
+
+<a name="formatting-json-error-responses"></a>
+### Форматирование JSON-ответов об ошибках
+
+Если вашему API нужна единая схема для всех ответов об ошибках (например, RFC 7807 Problem Details), используйте `respond` вместе с `errors::public_message` и `response.with_body`. Вызов `public_message` возвращает сообщение, которое можно показать клиенту: в нём нет контекста для разработчика, а вне режима отладки — и внутренних подробностей сбоя. Метод `with_body` заменяет тело ответа, сохраняя код состояния и заголовки, например `Retry-After`.
+
+```rust
+use laravel::errors;
+use laravel::validation::InvalidInput;
+use serde_json::json;
+
+errors.respond(|response, error, request| {
+    if !request.expects_json() {
+        return response;
+    }
+
+    let status = response.status();
+
+    let mut body = json!({
+        "type": "about:blank",
+        "title": status.canonical_reason().unwrap_or("Error"),
+        "status": status.as_u16(),
+        "detail": errors::public_message(error),
+    });
+
+    if let Some(invalid) = error.downcast_ref::<InvalidInput>() {
+        body["errors"] = json!(invalid);
+    }
+
+    response
+        .with_body(Json(body))
+        .with_header("content-type", "application/problem+json")
+});
+```
+
+Чтобы получать сведения об ошибках или менять формат ответов на них только на отдельных маршрутах, вызовите `response.error()` в middleware маршрута. Метод возвращает `Some(&laravel::Error)`, если ответ сформировал обработчик ошибок, и `None` для обычных ответов. Запросы, для которых маршрутизатор вернул `404` или `405`, проходят без middleware маршрута. Поэтому, если нужен единый формат для всего API, используйте `errors.respond`.
 
 <a name="keeping-input-out-of-old-input"></a>
 ### Исключение полей из ранее введённых данных

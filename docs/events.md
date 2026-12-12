@@ -5,6 +5,7 @@
 - [Определение listener](#defining-listeners)
     - [Поиск listener по атрибуту](#discovering-tagged-listeners)
     - [Регистрация listener](#registering-listeners)
+    - [Список listener](#listing-listeners)
 - [Отправка событий](#dispatching-events)
     - [Сбои](#failures-and-cancellation)
     - [Отправка в фоновом режиме](#background-dispatch)
@@ -107,6 +108,23 @@ Application::configure()
 
 > [!WARNING]
 > Не передавайте функцию с атрибутом `#[listener]` ещё и в `events.listen`, иначе она будет выполняться дважды при каждой отправке события.
+
+<a name="listing-listeners"></a>
+### Список listener
+
+Команда `event:list` показывает все зарегистрированные listener по событиям. Для каждого события listener перечислены в порядке выполнения. Команда отмечает listener, которые выполняются [в момент отправки события](#running-listeners-in-the-transaction), и [listener в queue](#queued-listeners):
+
+```shell
+laravel event:list
+```
+
+В именах остаются только последние сегменты путей. Укажите `-vv`, чтобы вывести полные пути, `--event`, чтобы показать только события, в имени которых есть заданный текст, или `--json`, чтобы вывести список listener в формате JSON:
+
+```shell
+laravel event:list --event=OrderPlaced
+```
+
+Если один и тот же listener указан в списке дважды, он выполнится дважды. Это легко заметить в выводе `event:list`.
 
 <a name="dispatching-events"></a>
 ## Отправка событий

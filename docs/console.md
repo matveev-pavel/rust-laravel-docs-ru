@@ -365,6 +365,14 @@ let queue = console.ask("Which queue?").default("default").await?;
 
 Если пользователь нажмёт Ctrl+C, пока команда ждёт ответа, Laravel вернёт `PromptError::Cancelled`. Если пробросить эту ошибку через `?`, команда завершится с кодом `130` без сообщения об ошибке.
 
+Если команда выполняет разрушительные операции и в production должна сначала запросить подтверждение, вызовите `confirm_to_proceed` и передайте значение её флага `--force`. Если `APP_ENV` имеет значение `production`, а `force` — `false`, Laravel предупредит, что приложение работает в production, и запросит подтверждение. Ответ по умолчанию — «нет». Если пользователь откажется, метод вернёт `false` после вывода сообщения `"Command cancelled."`:
+
+```rust
+if !console.confirm_to_proceed(force).await? {
+    return Ok(1);
+}
+```
+
 <a name="validating-answers"></a>
 ### Валидация ответов
 

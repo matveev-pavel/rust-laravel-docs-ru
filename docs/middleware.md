@@ -98,6 +98,29 @@ pub async fn add_server_timing(request: Request, next: Next) -> Response {
 }
 ```
 
+Если middleware должен заменить тело ответа и при этом сохранить код состояния и такие заголовки, как `Retry-After` и `Set-Cookie`, вызовите `with_body`. Метод удаляет устаревшие заголовки, относящиеся к прежнему телу (например, `Content-Length`, `Content-Type` и `ETag`), и подставляет заголовки нового тела:
+
+```rust
+use laravel::http::{Next, middleware};
+use laravel::prelude::*;
+use serde_json::json;
+
+#[middleware]
+pub async fn wrap_not_found(request: Request, next: Next) -> Response {
+    let response = next.run(request).await;
+
+    if response.status() != StatusCode::NOT_FOUND {
+        return response;
+    }
+
+    response
+        .with_body(Json(json!({ "error": "Not found" })))
+        .with_header("content-type", "application/problem+json")
+}
+```
+
+Внутри middleware вызовите `response.error()`, чтобы проверить ответы, сформированные обработчиком ошибок Laravel, или изменить их формат. Подробнее о настройке ответов с ошибками читайте в [руководстве по обработке ошибок](errors.md#formatting-json-error-responses).
+
 <a name="registering-middleware"></a>
 ## Регистрация middleware
 

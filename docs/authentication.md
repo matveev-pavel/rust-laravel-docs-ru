@@ -16,9 +16,12 @@
     - [Перенаправление гостей](#redirecting-guests)
     - [Страницы только для гостей](#pages-for-guests-only)
 - [Выход](#logging-out)
+    - [Выход на текущем устройстве](#logging-out-the-current-device)
     - [Выход на других устройствах](#logging-out-other-devices)
 - [Смена пароля](#changing-a-password)
 - [Аутентификация без сохранения состояния](#request-guards)
+    - [Запасные guard](#fallback-guards)
+    - [Необязательная аутентификация](#optional-authentication)
 - [Тестирование](#testing)
 
 <a name="introduction"></a>
@@ -171,7 +174,7 @@ Laravel хеширует пароли с помощью Bcrypt. Если вы у
 <a name="throttling-login-attempts"></a>
 ### Ограничение числа попыток входа
 
-Ограничьте число вызовов обработчика входа, чтобы злоумышленник не мог проверять тысячи паролей в минуту. Чтобы считать только неудачные попытки и сбрасывать счётчик после успешного входа, получите IP-адрес клиента через extractor `ValidRequest<Login>`, проверяйте [лимит запросов](rate-limiting.md#counting-only-some-attempts) до вызова `attempt` и вызывайте `hit` только при неудачном входе:
+Ограничьте частоту вызовов обработчика входа, чтобы злоумышленник не мог проверять тысячи паролей в минуту. Используйте extractor `ValidRequest<Login>`, чтобы получить IP-адрес клиента, учитывайте попытку с помощью `rate_limit::attempt` до проверки пароля и [сбрасывайте счётчик](rate-limiting.md#clearing-attempts) после успешного входа:
 
 ```rust
 use laravel::auth::Auth;
@@ -182,14 +185,13 @@ use laravel::validation::ValidRequest;
 pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let limit = Limit::per_minute(5);
 
-    let key = format!("login:{}|{}", login.email.to_lowercase(), login.request().ip());
+    let key = format!("login:{}|{}", login.email.ascii().to_lowercase(), login.request().ip());
 
-    rate_limit::check(&key, limit).await??;
+    rate_limit::attempt(&key, limit).await??;
 
-    if let Err(error) = auth.attempt(&login.email, &login.password).remember(login.remember).await {
-        rate_limit::hit(&key, limit).await?;
-        return Err(error);
-    }
+    auth.attempt(&login.email, &login.password)
+        .remember(login.remember)
+        .await?;
 
     rate_limit::clear(&key).await?;
 
@@ -208,7 +210,21 @@ auth.attempt(&form.email, &form.password)
     .await?;
 ```
 
-Запомненный пользователь получает зашифрованное cookie, которое действует 400 дней. Когда сессия истечёт, при следующем посещении это cookie позволит войти автоматически.
+При входе с опцией «Запомнить меня» пользователь получает зашифрованное cookie, которое действует 400 дней. Когда сессия истечёт, при следующем посещении это cookie позволит войти автоматически.
+
+Если в вашем приложении нужно, чтобы вход с опцией «Запомнить меня» сохранялся меньше времени, задайте время жизни cookie с помощью `remember_for` при регистрации guard сессии в `src/app.rs`:
+
+```rust
+use laravel::time::ToSpan;
+use laravel::{Application, model};
+
+use crate::models::User;
+
+Application::configure()
+    .with_auth(|auth, _| {
+        auth.session::<model::Users<User>>().remember_for(30.days());
+    })
+```
 
 <a name="logging-in-a-user-you-already-have"></a>
 ### Вход по модели пользователя
@@ -299,7 +315,7 @@ pub async fn show(user: Authenticated<User>) -> Page {
 
 Если к этому маршруту обратится гость, Laravel ещё до запуска обработчика перенаправит его на страницу входа или вернёт `401` для JSON-запроса — так же, как middleware [`Authenticate`](#redirecting-guests).
 
-Для маршрутов, доступных и гостям, и вошедшим пользователям, используйте extractor `Auth<User>` и вызовите `auth.user().await?`. Этот вызов возвращает `Option<User>`:
+Для маршрутов, доступных и гостям, и вошедшим пользователям, используйте extractor `Option<Authenticated<User>>` (для гостей он даёт `None`) или используйте extractor `Auth<User>` и вызовите `auth.user().await?`. Этот вызов возвращает `Option<User>`:
 
 ```rust
 use laravel::auth::Auth;
@@ -409,6 +425,15 @@ impl inertia::Middleware for HandleInertiaRequests {
         config.encrypt_history(true)
     }
 }
+```
+
+<a name="logging-out-the-current-device"></a>
+### Выход на текущем устройстве
+
+Чтобы пользователь вышел только на текущем устройстве, вызовите `logout_current_device`. Как и `logout`, этот метод очищает сессию, генерирует новый идентификатор сессии и новый CSRF token и удаляет cookie «Запомнить меня» в текущем браузере. На других устройствах пользователя cookie «Запомнить меня» продолжают действовать:
+
+```rust
+auth.logout_current_device().await?;
 ```
 
 <a name="logging-out-other-devices"></a>
@@ -524,7 +549,43 @@ pub async fn me(Authenticated(user): Authenticated<User>) -> Json<User> {
 }
 ```
 
-Guard запроса не требует сессии, поэтому работает на маршрутах группы `api`. Поскольку сессии там нет, `login`, `attempt`, `logout` и `update_password` на этих маршрутах возвращают ошибку сервера.
+Guard запроса не требует сессии, поэтому работает на маршрутах группы `api`. Поскольку сессии там нет, `login`, `attempt`, `logout`, `logout_current_device` и `update_password` на этих маршрутах возвращают ошибку сервера.
+
+<a name="fallback-guards"></a>
+### Запасные guard
+
+Чтобы на одном маршруте можно было использовать несколько guard запроса, добавьте в цепочку `.or::<G>()`. Laravel проверяет guard по порядку и использует первого найденного пользователя:
+
+```rust
+route
+    .get("/items", items::index)
+    .middleware(Authenticate::via::<ApiTokens>().or::<DeviceTokens>());
+```
+
+Чтобы перейти к guard сессии, если ни один guard запроса не нашёл пользователя, добавьте в цепочку `.or_session()`. Для такой проверки нужна сессия, поэтому используйте этот метод на маршрутах с сессией, например в группе `web` или на маршрутах `api` с `EncryptCookies` и `StartSession`. На маршрутах `web` middleware `PreventRequestForgery` выполняется до middleware маршрута. Поэтому клиентам вне браузера, которые используют token, при отправке запросов, меняющих состояние (`POST`, `PUT`, `PATCH`, `DELETE`), нужно либо проходить проверку CSRF, либо обращаться к отдельному маршруту `api` без сохранения состояния:
+
+```rust
+route
+    .get("/me", users::me)
+    .middleware(Authenticate::via::<ApiTokens>().or_session());
+```
+
+<a name="optional-authentication"></a>
+### Необязательная аутентификация
+
+Если публичный маршрут меняет ответ при наличии учётных данных, добавьте в цепочку `.optional()`, чтобы маршрут оставался доступным и для гостей. На маршрутах без сохранения состояния для гостей extractor `Option<Authenticated<User>>` даёт `None`, а `Auth<User>::user()` возвращает `Ok(None)` вместо ошибки из-за отсутствия сессии. Без `.or_session()` метод `.optional()` игнорирует cookie сессии даже на маршрутах `web`. Добавьте в цепочку `.or_session().optional()` (порядок вызовов не важен), чтобы Laravel сначала проверял guard запроса, затем guard сессии и всё равно пропускал гостей:
+
+```rust
+// Bearer token or guest (stateless API route)...
+route
+    .get("/posts", posts::index)
+    .middleware(Authenticate::via::<ApiTokens>().optional());
+
+// Bearer token, browser session, or guest (web route)...
+route
+    .get("/feed", feed::index)
+    .middleware(Authenticate::via::<ApiTokens>().or_session().optional());
+```
 
 <a name="testing"></a>
 ## Тестирование

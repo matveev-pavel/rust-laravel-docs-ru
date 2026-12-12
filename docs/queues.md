@@ -1351,8 +1351,10 @@ laravel queue:flush --hours=48
 laravel queue:clear redis --queue=emails
 ```
 
+Отменить очистку нельзя, поэтому в production команда `queue:clear` запрашивает подтверждение. Чтобы пропустить запрос, передайте `--force`.
+
 > [!NOTE]
-> При использовании [управляемых queue Laravel Cloud](#laravel-cloud) job, окончательно завершившиеся ошибкой, хранятся в дашборде Laravel Cloud, а не в таблице `failed_jobs` вашей базы данных. Прямо в дашборде можно просмотреть сведения об ошибках и payload каждого job, повторно запустить job по одному или сразу несколько и удалить записи о таких job. Для этого не нужно выполнять команды CLI на сервере.
+> При использовании [управляемых queue Laravel Cloud](#laravel-cloud) все job, окончательно завершившиеся ошибкой, хранятся в дашборде Laravel Cloud, а не в таблице `failed_jobs` вашей базы данных. Прямо в дашборде можно просмотреть сведения об ошибках и payload каждого job, повторно запустить job по одному или сразу несколько и удалить записи о таких job. Для этого не нужно выполнять команды CLI на сервере.
 
 <a name="events"></a>
 ## События
@@ -1361,7 +1363,7 @@ laravel queue:clear redis --queue=emails
 
 В событиях `JobProcessed` и `JobFailed` есть поле `event.job` типа `JobInfo` со сведениями о job: `id`, `name`, `connection`, `queue` и номер попытки `attempt` с нумерацией от единицы.
 
-Событие `JobProcessed` срабатывает после каждой попытки и содержит `event.duration` и `event.outcome`. Исход принимает одно из значений: `Succeeded`, `Released`, `Deleted`, `Debounced`, `MissingModels`, `Retrying` или `Failed`. Если worker удалил job из-за того, что [строку модели удалили](#models-in-jobs), исходом будет `MissingModels`. Поэтому такие job можно подсчитывать или отправлять по ним оповещения, не завершая их ошибкой. Например, этот listener записывает предупреждение в log каждый раз, когда job выполняется дольше 30 секунд:
+Событие `JobProcessed` срабатывает после каждой попытки и содержит `event.duration` и `event.outcome`. Исход принимает одно из значений: `Succeeded`, `Released`, `Deleted`, `Debounced`, `MissingModels`, `Retrying` или `Failed`. При исходах `Retrying` и `Failed`, а также при `Released`, если job вернули в queue из-за ограничения частоты, поле `event.error` содержит `Some` с ошибкой. В остальных случаях `event.error` равно `None`. Если worker удалил job из-за того, что [строку модели удалили](#models-in-jobs), исходом будет `MissingModels`. Поэтому такие job можно подсчитывать или отправлять по ним оповещения, не завершая их ошибкой. Например, этот listener записывает предупреждение в log каждый раз, когда job выполняется дольше 30 секунд:
 
 ```rust
 use laravel::event::{Event, listener};

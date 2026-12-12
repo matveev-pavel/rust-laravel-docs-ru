@@ -7,6 +7,7 @@
     - [Настройка дополнительных соединений](#defining-more-connections)
     - [Точность времени](#time-precision)
     - [Параметры соединения и инициализация сессии](#typed-options-and-session-policy)
+    - [Пароли с коротким сроком действия](#short-lived-passwords)
 - [Выполнение запросов](#raw-queries)
     - [Выполнение запроса на выборку](#running-a-select-query)
     - [Выполнение операторов вставки, обновления и удаления](#running-insert-update-and-delete-statements)
@@ -171,6 +172,52 @@ fn database(env: &Env) -> Database {
 Если при замене соединения по умолчанию в коде стандартные значения не подходят, задайте нужные значения для `max_connections`, `time_precision` и других полей в `ConnectionConfig`.
 
 В PostgreSQL сохраняется значение `plan_cache_mode` по умолчанию (`auto`). При первых пяти выполнениях подготовленного оператора PostgreSQL использует индивидуальные планы, а затем переходит на общий план, если считает, что тот обходится не дороже. Эта настройка подходит большинству приложений. Если после нескольких выполнений запрос начинает работать медленнее и в нём задействован столбец с сильно неравномерным распределением значений, частичный индекс или условие `LIKE` с префиксом, можно принудительно включить индивидуальные планы для конкретного соединения через `initialize("SET plan_cache_mode = 'force_custom_plan'")`. Если вы подключаетесь через PgBouncer или другой диспетчер пула соединений в режиме транзакций, добавьте `statement_cache_capacity=0` в URL соединения (или вызовите `.statement_cache_capacity(0)` у `PostgresOptions`), чтобы Laravel использовал безымянные операторы.
+
+<a name="short-lived-passwords"></a>
+### Пароли с коротким сроком действия
+
+Для входа в некоторые базы данных используется пароль с ограниченным сроком действия. Это может быть [token аутентификации IAM](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html) для Amazon RDS или Aurora, который действует 15 минут, или пароль, который обновляет менеджер секретов. Оставьте `DATABASE_URL` без пароля и задайте для соединения `password_provider`. При каждом открытии физического соединения пул вызывает провайдер и передаёт ему хост, порт и имя пользователя для этого соединения. Для входа пул использует пароль, который вернул провайдер:
+
+```rust
+use laravel::config::database::{ConnectionConfig, Database};
+use laravel::config::{self, Env};
+
+#[config::section]
+fn database(env: &Env) -> Database {
+    let mut database = Database::from_env(env);
+
+    let postgres = ConnectionConfig::new(env.require::<String>("DATABASE_URL"))
+        .password_provider(|request| async move {
+            // Retrieve the password from AWS RDS IAM auth, a secrets manager, etc...
+            let password = fetch_password(
+                &request.host,
+                request.port,
+                &request.username,
+            )
+            .await?;
+
+            Ok(password)
+        });
+
+    database.add_connection("postgres", postgres).apply_env(env);
+
+    database
+}
+```
+
+Провайдер вызывается только при открытии соединения, поэтому уже открытое соединение продолжает работать и после истечения срока действия пароля. Пул по-прежнему заменяет соединения по истечении `max_lifetime` (по умолчанию 30 минут) и при каждой замене запрашивает новый пароль. Время работы провайдера входит в `acquire_timeout`. Если провайдер возвращает ошибку, операция получения соединения завершается той же ошибкой. Для каждого хоста чтения или записи провайдер получает отдельный запрос, поэтому token, подписанный для одного хоста, не используется для другого. При создании и загрузке дампа схемы пароль от провайдера также передаётся утилитам `pg_dump`, `psql`, `mysqldump` и `mysql`. У соединений SQLite нет пароля, и для них нельзя задать провайдер.
+
+Для аутентификации IAM в RDS и Aurora подписывайте каждый token внутри провайдера (например, с помощью `aws-sdk-rds`), оставьте `DATABASE_URL` без пароля и сделайте TLS обязательным:
+
+```ini
+DATABASE_URL=postgres://app@my-db.abc123.us-east-1.rds.amazonaws.com/app?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem
+```
+
+Для аутентификации IAM в MySQL или Aurora MySQL добавьте в URL соединения `enable_cleartext_plugin=true` вместе с режимом TLS, который шифрует соединение (`ssl-mode=require`, `verify-ca` или `verify-full`), либо вызовите `.enable_cleartext_plugin(true)` у `MySqlOptions`:
+
+```ini
+DATABASE_URL=mysql://app@my-db.abc123.us-east-1.rds.amazonaws.com/app?ssl-mode=verify-full&ssl-ca=/etc/ssl/rds-global-bundle.pem&enable_cleartext_plugin=true
+```
 
 <a name="raw-queries"></a>
 ## Выполнение запросов

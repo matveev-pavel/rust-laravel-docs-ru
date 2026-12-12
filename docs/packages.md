@@ -4,6 +4,8 @@
 - [Создание пакета](#creating-a-package)
 - [Service provider](#service-providers)
     - [Что может добавить service provider](#what-a-provider-can-add)
+    - [Регистрация дополнительных service provider](#registering-additional-providers)
+    - [Пользовательские билдеры Registrar](#custom-registrar-builders)
 - [Установка пакета](#installing-a-package)
     - [Добавление crate](#adding-the-crate)
     - [Включение feature пакета](#enabling-package-features)
@@ -56,11 +58,15 @@ Service provider — это структура, которая реализуе�
 ```rust
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
-use laravel::foundation::ServiceProvider;
+use laravel::foundation::{Providers, ServiceProvider};
 
 pub struct InspireServiceProvider;
 
 impl ServiceProvider for InspireServiceProvider {
+    fn providers(&self, providers: &mut Providers) {
+        // Register additional providers bundled with your package...
+    }
+
     fn config(&self, config: &mut Config, env: &Env) {
         // Register your package's default configuration...
     }
@@ -77,13 +83,14 @@ impl ServiceProvider for InspireServiceProvider {
 }
 ```
 
-Все три метода необязательны. Laravel вызывает их в таком порядке:
+Все четыре метода необязательны. Laravel вызывает их в таком порядке:
 
-1. **`config`** вызывается у каждого service provider и регистрирует [конфигурацию](#configuration) по умолчанию. После этого применяются настройки приложения, которые переопределяют значения пакета по умолчанию.
-2. **`register`** вызывается у каждого service provider и регистрирует сервисы, маршруты, представления, команды и другие hook. К этому моменту конфигурация уже окончательная. Чтобы решить, что регистрировать, можно проверить её через `app.config()`.
-3. **`boot`** вызывается один раз при загрузке приложения, прежде чем оно начнёт обрабатывать запросы или выполнять команды. В этом методе можно получить сервисы из контейнера и выполнить [проверки при загрузке](#checks-at-boot).
+1. **`providers`** регистрирует [дополнительные service provider](#registering-additional-providers), которые поставляются с пакетом. Laravel вызывает у каждого из них методы `config`, `register` и `boot` сразу после соответствующих методов родительского service provider.
+2. **`config`** вызывается у каждого service provider и регистрирует [конфигурацию](#configuration) по умолчанию. После этого применяются настройки приложения, которые переопределяют значения пакета по умолчанию.
+3. **`register`** вызывается у каждого service provider и регистрирует сервисы, маршруты, представления, команды и другие hook. К этому моменту конфигурация уже окончательная. Чтобы решить, что регистрировать, можно проверить её через `app.config()`.
+4. **`boot`** вызывается один раз при загрузке приложения, прежде чем оно начнёт обрабатывать запросы или выполнять команды. В этом методе можно получить сервисы из контейнера и выполнить [проверки при загрузке](#checks-at-boot).
 
-Метод `register` не может получить сервисы из контейнера напрямую, потому что они создаются только при первом обращении к ним. Если один сервис зависит от другого, получайте зависимость внутри фабрики сервиса.
+Метод `register` не может получить сервисы из контейнера напрямую, потому что они создаются только при первом обращении к ним. Если один сервис зависит от другого, получайте зависимость внутри фабрики сервиса или в `boot`, который вызывается после того, как все service provider завершат регистрацию.
 
 <a name="what-a-provider-can-add"></a>
 ### Что может добавить service provider
@@ -106,6 +113,120 @@ impl ServiceProvider for InspireServiceProvider {
 | `sessions()`, `cache()`, `mail()`, `queue()`, `features()` | Пользовательские драйверы, например [хранилище сессий](session.md#session-stores-of-your-own) или [хранилище cache](cache.md#custom-drivers) | `with_services` |
 
 Пакеты не могут регистрировать [guard аутентификации](authentication.md#registering-a-guard). Это может делать только приложение через `with_auth`.
+
+<a name="registering-additional-providers"></a>
+### Регистрация дополнительных service provider
+
+В крупных пакетах функциональность часто распределяют между несколькими небольшими service provider. В состав пакета также включают вспомогательные service provider, чтобы приложению не приходилось подключать их по одному. Например, пакет мониторинга может вынести health check и отслеживание доступности в отдельные service provider и оставить одну точку входа, которую регистрирует приложение. Подключить дочерние service provider можно в методе `providers` вашего пакета:
+
+```rust
+use laravel::foundation::{Providers, ServiceProvider};
+
+pub struct MonitoringServiceProvider;
+
+impl ServiceProvider for MonitoringServiceProvider {
+    fn providers(&self, providers: &mut Providers) {
+        providers.add(HealthServiceProvider);
+        providers.add(UptimeServiceProvider);
+    }
+}
+```
+
+Приложению достаточно зарегистрировать `MonitoringServiceProvider` в `src/app.rs`. Laravel собирает все добавленные service provider до применения конфигурации, а затем в порядке добавления вызывает у каждого методы `config`, `register` и `boot` сразу после соответствующих методов родительского service provider. Дочерние service provider тоже могут регистрировать дополнительные. Вызов `app.providers()` возвращает список всех зарегистрированных service provider в порядке выполнения. Laravel пропускает добавленный service provider, если такой тип уже зарегистрирован. Если два пакета включают один и тот же service provider или его регистрирует ещё и приложение, Laravel вызовет его методы только один раз.
+
+<a name="custom-registrar-builders"></a>
+### Пользовательские билдеры Registrar
+
+Иногда нужно, чтобы другие пакеты или приложение могли расширять ваш пакет при загрузке. Например, пакет для health check может дать приложению и другим пакетам возможность регистрировать свои проверки — так же, как Laravel позволяет пакетам добавлять маршруты через `app.routing()` или команды через `app.commands()`.
+
+Внутри `register` или `with_services` вызов `app.builder::<T>()` возвращает изменяемую ссылку на билдер типа `T`. При первом вызове Laravel создаёт билдер через `T::default()`. Тип билдера должен удовлетворять ограничениям `Default + Send + Sync + 'static`. Чтобы к билдеру можно было обращаться через метод `Registrar` с понятным именем, определите в своём пакете trait расширения:
+
+```rust
+use laravel::container::Registrar;
+
+pub struct HealthCheck {
+    pub name: String,
+    check: Box<dyn Fn() -> bool + Send + Sync>,
+}
+
+#[derive(Default)]
+pub struct HealthChecks {
+    checks: Vec<HealthCheck>,
+}
+
+impl HealthChecks {
+    pub fn add(
+        &mut self,
+        name: impl Into<String>,
+        check: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> &mut Self {
+        self.checks.push(HealthCheck {
+            name: name.into(),
+            check: Box::new(check),
+        });
+
+        self
+    }
+
+    pub fn failing(&self) -> Vec<&str> {
+        self.checks
+            .iter()
+            .filter(|entry| !(entry.check)())
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+}
+
+pub trait RegistersHealthChecks {
+    fn health_checks(&mut self) -> &mut HealthChecks;
+}
+
+impl RegistersHealthChecks for Registrar {
+    fn health_checks(&mut self) -> &mut HealthChecks {
+        self.builder()
+    }
+}
+```
+
+Другие пакеты и приложения, которые используют ваш пакет, могут импортировать `RegistersHealthChecks` и регистрировать проверки в своём методе `register` или в callback `with_services`:
+
+```rust
+use laravel::container::Registrar;
+use laravel::foundation::ServiceProvider;
+
+impl ServiceProvider for QueueServiceProvider {
+    fn register(&self, app: &mut Registrar) {
+        app.health_checks().add("queue", || true);
+    }
+}
+```
+
+```rust
+// src/app.rs (in the consuming application)
+use laravel::Application;
+
+Application::configure()
+    .with_services(|app| {
+        app.health_checks().add("disk", || true);
+    })
+```
+
+Когда завершится выполнение всех service provider и callback `with_services`, Laravel зарегистрирует в контейнере каждый билдер как singleton соответствующего типа (если приложение явно не заменило регистрацию этого типа через `app.instance`, `app.singleton` или `app.bind`). Билдер можно получить из контейнера внутри фабрики сервиса или в `boot`, а также внедрить в обработчик маршрута с помощью `Inject<HealthChecks>`:
+
+```rust
+use laravel::prelude::*;
+
+pub async fn health(checks: Inject<HealthChecks>) -> laravel::Result<&'static str> {
+    if !checks.failing().is_empty() {
+        return Err(laravel::abort(503));
+    }
+
+    Ok("OK")
+}
+```
+
+> [!NOTE]
+> Laravel добавляет билдер в контейнер, только если во время регистрации кто-то вызывает `app.builder::<T>()`. Вызовите `app.health_checks()` в методе `register` самого пакета. Тогда `HealthChecks` будет доступен в контейнере, даже если приложение не зарегистрировало ни одной проверки.
 
 <a name="installing-a-package"></a>
 ## Установка пакета

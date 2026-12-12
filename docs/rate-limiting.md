@@ -9,6 +9,7 @@
     - [Выбор лимита для каждого запроса](#choosing-a-limit-for-each-request)
     - [Ответы](#responses)
 - [Ограничение частоты действий в своём коде](#limiting-your-own-code)
+    - [Сброс счётчика попыток](#clearing-attempts)
     - [Учёт только части попыток](#counting-only-some-attempts)
     - [Вне обработки запроса](#outside-a-request)
 - [Тестирование](#testing)
@@ -224,10 +225,10 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
 }
 ```
 
-<a name="counting-only-some-attempts"></a>
-### Учёт только части попыток
+<a name="clearing-attempts"></a>
+### Сброс счётчика попыток
 
-Иногда в лимите нужно учитывать только неудачные попытки. Например, в форме входа можно ограничивать повторные попытки с неверным паролем, оставляя успешные входы за пределами подсчёта. Вызовите `check`, чтобы проверить остаток квоты без увеличения счётчика. Вызывайте `hit` только после неудачной попытки, а после успешной вызывайте `clear`, чтобы сбросить счётчик.
+Иногда после успешного действия нужно сбросить счётчик попыток клиента. Например, в форме входа нужно ограничить число повторных попыток с неверным паролем и сбросить счётчик после успешного входа. Вызовите `attempt` до проверки пароля, чтобы одновременные запросы не могли обойти лимит, пока проверяются пароли. После успешного входа вызовите `clear`.
 
 Обработчик входа ниже разрешает 5 неудачных попыток в минуту на каждую пару из адреса электронной почты и IP-адреса. После успешного входа счётчик сбрасывается.
 
@@ -252,12 +253,9 @@ pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
 
     let key = format!("login:{}|{}", login.email.to_lowercase(), login.request().ip());
 
-    rate_limit::check(&key, limit).await??;
+    rate_limit::attempt(&key, limit).await??;
 
-    if let Err(error) = auth.attempt(&login.email, &login.password).await {
-        rate_limit::hit(&key, limit).await?;
-        return Err(error);
-    }
+    auth.attempt(&login.email, &login.password).await?;
 
     rate_limit::clear(&key).await?;
 
@@ -266,6 +264,52 @@ pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
 ```
 
 Обработчик извлекает [`ValidRequest`](validation.md#reading-the-request-with-the-input) вместо `Valid`, чтобы получить и прошедшие валидацию поля `Login`, и IP-адрес клиента из исходного запроса.
+
+<a name="counting-only-some-attempts"></a>
+### Учёт только части попыток
+
+В других случаях в лимите нужно учитывать только неудачные попытки и сохранять их число после успешного запроса. Например, при применении купона действительный код не должен ни расходовать квоту пользователя, ни сбрасывать счётчик неудачных попыток. Вызовите `check`, чтобы проверить остаток квоты без увеличения счётчика. Вызывайте `hit` только после неудачной попытки.
+
+Показанный ниже обработчик позволяет каждому пользователю ввести до 5 недействительных кодов купонов в час.
+
+```rust
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+use laravel::validation::invalid;
+
+use crate::models::{Coupon, User};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RedeemCoupon {
+    #[validate(required, max_length(64))]
+    code: String,
+}
+
+pub async fn redeem(
+    user: Authenticated<User>,
+    input: Valid<RedeemCoupon>,
+) -> laravel::Result<Redirect> {
+    let limit = Limit::per_hour(5);
+
+    let key = format!("coupon-failures:{}", user.id);
+
+    rate_limit::check(&key, limit).await??;
+
+    let Some(coupon) = Coupon::query()
+        .filter(Coupon::code.eq(&input.code))
+        .first()
+        .await?
+    else {
+        rate_limit::hit(&key, limit).await?;
+        invalid!(code => "That coupon code is invalid.");
+    };
+
+    // Apply the coupon...
+
+    Ok(Redirect::back())
+}
+```
 
 <a name="outside-a-request"></a>
 ### Вне обработки запроса
