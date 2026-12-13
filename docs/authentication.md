@@ -22,6 +22,7 @@
 - [Аутентификация без сохранения состояния](#request-guards)
     - [Запасные guard](#fallback-guards)
     - [Необязательная аутентификация](#optional-authentication)
+- [События](#events)
 - [Тестирование](#testing)
 
 <a name="introduction"></a>
@@ -174,30 +175,26 @@ Laravel хеширует пароли с помощью Bcrypt. Если вы у
 <a name="throttling-login-attempts"></a>
 ### Ограничение числа попыток входа
 
-Ограничьте частоту вызовов обработчика входа, чтобы злоумышленник не мог проверять тысячи паролей в минуту. Используйте extractor `ValidRequest<Login>`, чтобы получить IP-адрес клиента, учитывайте попытку с помощью `rate_limit::attempt` до проверки пароля и [сбрасывайте счётчик](rate-limiting.md#clearing-attempts) после успешного входа:
+Чтобы ограничить частоту подбора пароля пользователя, добавьте `throttle` в цепочку вызовов при входе. Например, этот обработчик допускает пять попыток в минуту для каждой пары из адреса электронной почты и [IP-адреса клиента](middleware.md#trusting-proxies):
 
 ```rust
 use laravel::auth::Auth;
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
-use laravel::validation::ValidRequest;
+use laravel::rate_limit::Limit;
 
-pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(5);
-
-    let key = format!("login:{}|{}", login.email.ascii().to_lowercase(), login.request().ip());
-
-    rate_limit::attempt(&key, limit).await??;
-
-    auth.attempt(&login.email, &login.password)
-        .remember(login.remember)
+pub async fn login(auth: Auth<User>, form: Valid<Login>) -> laravel::Result<Redirect> {
+    auth.attempt(&form.email, &form.password)
+        .remember(form.remember)
+        .throttle(Limit::per_minute(5))
         .await?;
-
-    rate_limit::clear(&key).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
 }
 ```
+
+Laravel учитывает каждую попытку до проверки пароля и сбрасывает счётчик после успешного входа. Если пользователь исчерпал лимит, при следующей попытке Laravel вернёт ошибку валидации для поля логина и укажет, сколько секунд нужно подождать. В этом примере одна потраченная попытка восстанавливается каждые 12 секунд.
+
+При подсчёте попыток регистр и пробельные символы в начале и конце адреса электронной почты или имени пользователя не учитываются. Если хотите использовать свой ключ или вместо ошибки валидации возвращать ответ с кодом `429`, см. раздел [«Сброс счётчика попыток»](rate-limiting.md#clearing-attempts) в руководстве по ограничению частоты.
 
 <a name="remembering-users"></a>
 ### Опция «Запомнить меня»
@@ -211,6 +208,14 @@ auth.attempt(&form.email, &form.password)
 ```
 
 При входе с опцией «Запомнить меня» пользователь получает зашифрованное cookie, которое действует 400 дней. Когда сессия истечёт, при следующем посещении это cookie позволит войти автоматически.
+
+Чтобы отличить вход по cookie «Запомнить меня» от входа по существующей сессии в текущем запросе, вызовите `via_remember`:
+
+```rust
+if auth.via_remember().await? {
+    // The user was authenticated from their remember cookie on this request...
+}
+```
 
 Если в вашем приложении нужно, чтобы вход с опцией «Запомнить меня» сохранялся меньше времени, задайте время жизни cookie с помощью `remember_for` при регистрации guard сессии в `src/app.rs`:
 
@@ -273,7 +278,7 @@ pub async fn sign_up(
 <a name="handling-a-failed-login-yourself"></a>
 ### Как обработать неудачный вход самостоятельно
 
-Метод `attempt` сначала вызывает `validate`, а затем `login`. Если вам нужно самостоятельно обработать неудачный вход, вызовите оба метода по отдельности. Метод `validate` проверяет адрес электронной почты и пароль и возвращает `Option<User>`, при этом пользователь не входит в систему.
+Если вам нужно самостоятельно обработать неудачный вход, вызовите `validate` перед `login`. Метод `validate` проверяет адрес электронной почты и пароль и возвращает `Option<User>`, при этом пользователь не входит в систему.
 
 Допустим, в таблице `users` есть столбец `suspended_at`, допускающий NULL. Этот обработчик формы `Login` [из примера выше](#attempting-a-login) записывает в log неудачные попытки входа и объясняет владельцам заблокированных аккаунтов, почему они не могут войти:
 
@@ -517,7 +522,7 @@ pub struct ApiTokens;
 impl RequestGuard for ApiTokens {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         let Some(token) = request.bearer_token() else {
             return Ok(None);
         };
@@ -539,7 +544,11 @@ route.middleware(Authenticate::via::<ApiTokens>()).group(|route| {
 });
 ```
 
-Если guard возвращает `None`, Laravel отвечает так же, как `Authenticate` при отсутствии аутентификации: возвращает `401` для JSON-запросов или перенаправляет на страницу входа при запросе из браузера. В остальных случаях `Authenticated<User>`, `Auth<User>` и `request.user()` дают доступ к аутентифицированному пользователю:
+Если guard возвращает `Ok(None)`, Laravel пробует запасные guard, если они есть. По умолчанию Laravel отвечает гостям кодом `401` на JSON-запросы и перенаправляет их на страницу входа при запросах из браузера. Чтобы вместо этого предложить клиенту аутентификацию по Bearer token, верните `Err(laravel::abort(401).with_header("WWW-Authenticate", "Bearer"))`. Ошибка прерывает аутентификацию, даже если маршрут доступен гостям или использует ещё один guard.
+
+Если ваш guard также загружает разрешения, заданные для token, их можно передать обработчику. Для этого вызовите `request.extensions_mut().insert(scopes)` перед тем, как вернуть `Ok(Some(user))`. Добавляйте разрешения только после аутентификации пользователя: запасной guard может аутентифицировать другого пользователя.
+
+После того как guard аутентифицирует запрос, `Authenticated<User>`, `Auth<User>` и `request.user()` дают доступ к этому пользователю:
 
 ```rust
 use laravel::prelude::*;
@@ -586,6 +595,64 @@ route
     .get("/feed", feed::index)
     .middleware(Authenticate::via::<ApiTokens>().or_session().optional());
 ```
+
+<a name="events"></a>
+## События
+
+Вам может понадобиться записывать время входа пользователя или уведомлять его о сбросе пароля. Laravel предоставляет следующие [события](events.md) в `laravel::auth::events`. В событиях, которые передают пользователя, замените `U` на свой тип пользователя, например `LoggedIn<User>`:
+
+| Событие | Когда отправляется |
+| --- | --- |
+| `Registered<U>` | Обработчик регистрации отправляет это событие после создания аккаунта. |
+| `LoginThrottled` | Попытка входа превышает лимит, заданный через `throttle`. |
+| `AttemptingLogin` | Перед тем как `attempt` проверит учётные данные. |
+| `CredentialsValidated<U>` | До входа пользователя `attempt` или `validate` подтверждает, что учётные данные верны. |
+| `LoginFailed<U>` | Вызов `attempt` завершается ошибкой из-за неверных учётных данных. |
+| `LoggedIn<U>` | Пользователь входит через `login` или `attempt` либо повторно входит по cookie «Запомнить меня». |
+| `UserAuthenticated<U>` | При загрузке пользователя из сессии во время запроса, а также после входа через `login` или `attempt`. |
+| `LoggedOut<U>` | Пользователь выходит через `logout`. |
+| `CurrentDeviceLoggedOut<U>` | Пользователь выходит через `logout_current_device`, или сессия перестаёт аутентифицировать его после смены пароля вне этой сессии. |
+| `OtherDevicesLoggedOut<U>` | `update_password` выводит пользователя из системы на других устройствах. |
+| `PasswordResetLinkSent<U>` | Laravel ставит письмо для сброса пароля в queue, или ваш код успешно отправляет письмо. |
+| `PasswordReset<U>` | `Passwords::reset` сбрасывает пароль по действительному token. |
+| `EmailVerified<U>` | `EmailVerification::verify` подтверждает ранее не подтверждённый адрес. |
+
+Например, если вы добавили столбец `last_login_at` в таблицу `users` и одноимённое поле в модель `User`, в `src/listeners/` можно определить [listener](events.md#defining-listeners), который будет обновлять это поле при каждом входе пользователя:
+
+```rust
+use laravel::auth::events::LoggedIn;
+use laravel::event::{Event, listener};
+use laravel::model::update;
+
+use crate::models::User;
+
+#[listener]
+pub async fn record_last_login(event: Event<LoggedIn<User>>) -> laravel::Result<()> {
+    let mut user = event.user.clone();
+
+    update!(user { last_login_at: laravel::now() }).await?;
+
+    Ok(())
+}
+```
+
+В событии `LoggedIn` есть поле `event.remember`. Его значение равно `true`, если пользователь повторно вошёл по cookie «Запомнить меня».
+
+События `AttemptingLogin`, `LoginFailed` и `LoginThrottled` содержат в поле `event.login` адрес электронной почты или другой логин, который ввёл пользователь. Пароль эти события никогда не передают. В событии `LoginFailed` поле `event.user` содержит найденного пользователя или `None`, если провайдер пользователей никого не нашёл.
+
+Если попытка превышает лимит, Laravel отправляет `LoginThrottled` вместо `AttemptingLogin` и `LoginFailed`. По полям `ip` и `retry_after` можно узнать, какой клиент исчерпал лимит и сколько ему нужно подождать.
+
+Laravel [сообщает](errors.md#reporting-errors) об ошибках listener, не прерывая аутентификацию, даже если listener выполняются [после commit транзакции](events.md#database-transactions). При откате транзакции Laravel отбрасывает события, которые ещё не отправлены.
+
+Приложение само определяет, в какой момент считать пользователя зарегистрированным. В [обработчике регистрации](#logging-in-a-user-you-already-have) можно отправить `Registered` после создания пользователя и до вызова `login`. Как и при [самостоятельной отправке](events.md) других событий, этот вызов возвращает ошибки listener вашему приложению:
+
+```rust
+use laravel::auth::events::Registered;
+
+laravel::event::dispatch(Registered { user: user.clone() }).await?;
+```
+
+При аутентификации через [guard запроса](#request-guards) и при назначении пользователя через `acting_as` в тесте события входа не отправляются.
 
 <a name="testing"></a>
 ## Тестирование

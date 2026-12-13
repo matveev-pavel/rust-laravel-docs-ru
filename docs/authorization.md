@@ -389,7 +389,19 @@ pub async fn update(post: Post, Valid(input): Valid<UpdatePost>) -> laravel::Res
 
 `Valid<UpdatePost>` проверяет право текущего пользователя через `PostPolicy::update` до валидации входных данных. Если пользователю нельзя обновлять пост, он получит ответ об отказе в доступе вместо ошибок валидации.
 
-При проверке права без привязки к записи укажите только метод policy, как в `#[validate(authorize(PostPolicy::create))]`. Если при авторизации учитываются несколько записей, перечислите их в порядке параметров метода, например `authorize(PostPolicy::move_to, route("post"), route("category"))`.
+Если имя параметра маршрута совпадает с именем модели в формате snake case, вместо `route("post")` можно написать `route`. В этом примере Laravel ищет `{post}`, потому что `PostPolicy::update` ожидает `Post`:
+
+```rust
+#[validate(authorize(PostPolicy::update, route))]
+```
+
+Если при авторизации учитываются несколько записей, перечислите их в порядке параметров метода. Например, в маршруте `/posts/{post}/categories/{destination}` Laravel сам определит параметр `{post}`, а параметр целевой категории нужно указать явно:
+
+```rust
+#[validate(authorize(PostPolicy::move_to, route, route("destination")))]
+```
+
+При проверке права без привязки к записи укажите только метод policy, как в `#[validate(authorize(PostPolicy::create))]`.
 
 <a name="checking-types-other-than-users"></a>
 ### Проверка прав для типов, отличных от пользователя

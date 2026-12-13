@@ -303,6 +303,18 @@ pub async fn show(post: Post) -> String {
 let post: Post = request.model("post").await?;
 ```
 
+Можно также вызвать `request.bound()` без имени параметра. Laravel использует имя модели в формате snake_case: `{post}` для `Post` или `{blog_post}` для `BlogPost`. Например, для маршрута `/posts/{post}` этот вызов вернёт ту же публикацию, что и `request.model("post")`.
+
+```rust
+let post: Post = request.bound().await?;
+```
+
+В маршруте `/posts/{post}/compare/{other}` вызов `request.bound()` по-прежнему использует `{post}`. Чтобы получить публикацию, на которую указывает `{other}`, передайте `"other"` в `request.model`.
+
+```rust
+let other: Post = request.model("other").await?;
+```
+
 Обработчик может одновременно принимать модель и другие параметры маршрута. Укажите модель отдельным аргументом, а остальные параметры получите через `Params`. Удобнее всего использовать структуру. В ней достаточно указать только нужные параметры, пропустив параметр модели. Например, для маршрута `/posts/{post}/comments/{sort}` подойдёт такая структура:
 
 ```rust

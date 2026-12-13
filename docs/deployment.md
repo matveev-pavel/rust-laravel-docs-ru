@@ -30,7 +30,7 @@ npm run build
 
 Cargo записывает исполняемый файл в каталог `target/release/` и даёт ему имя проекта, например `target/release/example-app`. Сборка в режиме release занимает больше времени, чем сборка для разработки, зато готовое приложение работает гораздо быстрее. Поэтому всегда выкладывайте сборку в режиме release.
 
-Если вы используете [серверный рендеринг](https://inertiajs.com/docs/v3/advanced/server-side-rendering) Inertia, замените команду сборки фронтенда на `npm run build:ssr` и задайте `INERTIA_SSR=true` в окружении production.
+Если вы используете [серверный рендеринг](https://laravel.com/inertia/docs/server-side-rendering) Inertia, замените команду сборки фронтенда на `npm run build:ssr` и задайте `INERTIA_SSR=true` в окружении production.
 
 <a name="what-goes-on-the-server"></a>
 ## Что разместить на сервере

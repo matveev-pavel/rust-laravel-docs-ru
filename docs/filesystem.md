@@ -325,6 +325,18 @@ let url = storage::temporary_url("invoices/1.pdf", 5.minutes()).await?;
 
 Для локального диска Laravel подписывает URL ключом `APP_KEY` и отдаёт файл по [пути монтирования](#the-public-disk) диска. В S3 и Laravel Cloud заранее подписанный URL направляет браузер прямо в бакет.
 
+Чтобы сгенерировать временный URL для скачивания файла без отображения в браузере, вызовите `temporary_url` у ответа, который возвращает `storage::download`. Методом `name` можно предложить браузеру имя файла, а методом `content_type` — задать MIME-тип файла:
+
+```rust
+let url = storage::download("invoices/1.pdf")?
+    .name("Invoice.pdf")
+    .content_type("application/pdf")
+    .temporary_url(5.minutes())
+    .await?;
+```
+
+Для предпросмотра файла прямо в браузере используйте `storage::response("invoices/1.pdf")?`.
+
 С помощью `temporary_upload_url` браузер может загружать файлы прямо на диск. В случае S3 или Laravel Cloud большие файлы, например видео, при этом идут в обход сервера приложения. Функция возвращает подписанный URL, HTTP-метод и обязательные заголовки:
 
 ```rust
@@ -332,6 +344,16 @@ let upload = storage::temporary_upload_url("incoming/video.mp4", 5.minutes()).aw
 
 // Send upload.url, upload.method, and upload.headers to the browser...
 ```
+
+Чтобы сделать обязательным заголовок `Content-Type` с заданным значением, используйте `temporary_upload_url_with_type`:
+
+```rust
+let upload = storage::temporary_upload_url_with_type(
+    "incoming/video.mp4", 5.minutes(), "video/mp4",
+).await?;
+```
+
+Для этого URL обязателен заголовок `Content-Type: video/mp4`, но клиент может отправить его даже при загрузке текстового файла. Если ваше приложение принимает только видео в формате MP4, проверьте загруженный файл перед обработкой.
 
 <a name="file-paths"></a>
 ### Пути к файлам

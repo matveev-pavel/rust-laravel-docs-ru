@@ -878,10 +878,35 @@ pub async fn show(Params(run_id): Params<RunId>) -> laravel::Result<Json<RunInfo
 
 Тип `RunInfo` предоставляет методы `status()`, `steps()` со сведениями о числе попыток и времени выполнения, `output::<T>()`, `error()`, `attributes()` и `waiting_for()`. Метод `timed_out()` у записи ожидания позволяет отличить ожидание, которое истекло, от ожидания, после которого run возобновился.
 
+С помощью `workflow::runs()` можно получить список недавних run, начиная с самых новых. По умолчанию Laravel возвращает до 50 run, соответствующих фильтрам. Чтобы изменить это число, используйте `limit`. Например, можно показать только десять последних неудачных списаний для конкретного tenant:
+
+```rust
+use laravel::workflow::{self, RunSummary, Status};
+
+pub async fn failed_charges() -> laravel::Result<Vec<RunSummary>> {
+    workflow::runs()
+        .workflow("orders.charge")
+        .status(Status::Failed)
+        .attribute("tenant", "acme")
+        .limit(10)
+        .await
+}
+```
+
+В каждом `RunSummary` есть ID run, имя workflow, статус, атрибуты и метки времени. Чтобы получить шаги, результат или ошибку, передайте `summary.id` в `workflow::find`.
+
 Вызовите `workflow::cancel(run_id)`, чтобы остановить активный run и отправить событие `RunCancelled`. Так же работает команда `workflow:cancel`. Шаг, который уже выполняется, завершится, а новые шаги не начнутся. Можно указать причину отмены. Она будет видна в `workflow:show`, `RunInfo::error()` и событии `RunCancelled`:
 
 ```rust
 workflow::cancel(run_id).reason("the customer closed their account").await?;
+```
+
+Если run завершился ошибкой, пока сервис был недоступен, его можно повторить, когда сервис снова заработает. Функция `workflow::retry` возвращает run в queue и повторно использует результаты уже завершённых шагов. Она возвращает `false`, если run не существует, не завершился ошибкой или Laravel стёр его данные:
+
+```rust
+if !laravel::workflow::retry(run_id).await? {
+    return Err(laravel::abort_with(409, "This run can't be retried."));
+}
 ```
 
 Тип `RunId` представляет UUID. Его можно напрямую записать в столбец базы данных типа `uuid` и прочитать из него. Поэтому ID можно хранить в модели, чтобы позже отслеживать run или просматривать сведения о нём. Добавьте в миграцию столбец `table.uuid("onboarding_run_id").nullable()`, а затем добавьте в модель поле типа `RunId`:

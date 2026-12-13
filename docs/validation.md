@@ -15,6 +15,7 @@
 - [Авторизация и правила на основе запроса](#request-hooks)
     - [Авторизация запроса](#authorizing-the-request)
     - [Добавление правил на основе запроса](#adding-rules-from-the-request)
+- [Валидация на лету с Precognition](#precognition)
 - [Валидация в обработчике](#validating-in-a-handler)
     - [Добавление ошибок после валидации](#adding-errors-after-validation)
 - [Валидация вне запроса](#validating-outside-a-request)
@@ -541,23 +542,7 @@ pub struct UpdateProfile {
 }
 ```
 
-Если типу также нужна функция `rules`, реализуйте `ValidatesRequest` вручную, без этих атрибутов. Если форму может отправить любой вошедший пользователь, возвращайте из `authorize` значение `request.authenticated()`.
-
-```rust
-impl ValidatesRequest for UpdateProfile {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        Ok(request.authenticated().await?)
-    }
-
-    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        // Add rules that depend on the request...
-
-        Ok(rules)
-    }
-}
-```
-
-Если `authorize` возвращает `false`, гость получит ответ с кодом `403` и не попадёт на страницу входа. Если гостей нужно перенаправлять на вход, назначьте маршруту формы middleware [`Authenticate`](authentication.md#protecting-routes).
+Если вы написали собственный метод `authorize` и он возвращает `false`, гость получит ответ с кодом `403` и не попадёт на страницу входа. Чтобы перенаправить гостей на страницу входа, назначьте маршруту формы middleware [`Authenticate`](authentication.md#protecting-routes).
 
 <a name="authorizing-with-a-policy"></a>
 #### Авторизация через policy
@@ -575,30 +560,37 @@ pub struct UpdatePost {
 }
 ```
 
-На маршруте вроде `PUT /posts/{post}` Laravel находит пост и проверяет права текущего пользователя через `PostPolicy::update`. При отказе Laravel возвращает ответ policy, обычно `403` с её сообщением. Если метод не принимает запись, опустите аргументы (`authorize(PostPolicy::create)`). Подробнее читайте в разделе об [авторизации формы](authorization.md#authorizing-a-form) руководства по авторизации.
+На маршруте вроде `PUT /posts/{post}` Laravel находит пост и проверяет права текущего пользователя через `PostPolicy::update`. При отказе Laravel возвращает ответ policy, обычно `403` с её сообщением.
+
+Имя параметра можно опустить, если оно совпадает с именем модели в snake_case. Метод `PostPolicy::update` ожидает `Post`, поэтому Laravel ищет `{post}`.
+
+```rust
+#[validate(authorize(PostPolicy::update, route))]
+```
+
+Если метод не принимает запись, опустите аргументы (`authorize(PostPolicy::create)`). О том, как передать несколько записей, читайте в разделе об [авторизации формы](authorization.md#authorizing-a-form) руководства по авторизации.
 
 <a name="adding-rules-from-the-request"></a>
 ### Добавление правил на основе запроса
 
-Иногда правилу нужна запись, указанная в URL. Допустим, покупатели заказывают товар по адресу `POST /products/{product}/orders`, а у каждого `Product` есть столбец `stock`. Количество товара в заказе не должно превышать остаток на складе. Чтобы найти товар в функции `rules`, вызовите `request.model` с именем параметра маршрута.
+Иногда правилу нужна запись, указанная в URL. Допустим, покупатели заказывают товар по адресу `POST /products/{product}/orders`. Количество товара в заказе не должно превышать остаток на складе.
+
+Чтобы добавить правила после того, как Laravel авторизует запрос, укажите `rules = Self::rules` вместе с `authenticated`, `anyone` или `authorize(...)`. Laravel передаст вашему методу запрос и правила, которые вы задали для полей. В примере `request.model("product")` находит товар, чтобы ограничить количество в заказе текущим остатком на складе.
 
 ```rust
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules, ValidatesRequest};
+use laravel::validation::{Rule, Rules};
 
 use crate::models::Product;
 
 #[laravel::input]
+#[validate(authenticated, rules = Self::rules)]
 pub struct StoreOrder {
     #[validate(required, min_value(1))]
     quantity: u32,
 }
 
-impl ValidatesRequest for StoreOrder {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        Ok(request.authenticated().await?)
-    }
-
+impl StoreOrder {
     async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
         let product: Product = request.model("product").await?;
 
@@ -609,13 +601,20 @@ impl ValidatesRequest for StoreOrder {
 
 Если товара с ID из URL нет, Laravel отвечает кодом `404`. Laravel ищет товар один раз на запрос, поэтому обработчик может принять аргумент `product: Product` без дополнительного запроса к базе данных.
 
+Здесь также можно вызвать [`request.bound()`](routing.md#records-in-route-parameters). Laravel берёт имя модели в snake_case, поэтому для `Product` он ищет параметр `{product}`.
+
+```rust
+let product: Product = request.bound().await?;
+```
+
 Laravel десериализует входные данные в структуру до вызова `rules`, поэтому при выборе правил можно обращаться к полям `self`. Например, форма настройки webhook может требовать URL со схемой HTTPS для HTTP webhook и идентификатор для webhook с отправкой в queue.
 
 ```rust
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules, ValidatesRequest};
+use laravel::validation::{Rule, Rules};
 
 #[laravel::input]
+#[validate(authenticated, rules = Self::rules)]
 pub struct StoreWebhook {
     #[validate(required, one_of("http", "queue"))]
     kind: String,
@@ -623,11 +622,7 @@ pub struct StoreWebhook {
     target: String,
 }
 
-impl ValidatesRequest for StoreWebhook {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        Ok(request.authenticated().await?)
-    }
-
+impl StoreWebhook {
     async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
         if self.kind == "http" {
             Ok(rules.field("target", [Rule::url(["https"])]))
@@ -636,6 +631,154 @@ impl ValidatesRequest for StoreWebhook {
         }
     }
 }
+```
+
+<a name="precognition"></a>
+## Валидация на лету с Precognition
+
+Если приложение использует [Inertia](inertia.md), Laravel Precognition позволяет валидировать поля прямо во время заполнения формы. Например, когда пользователь пишет пост, ему можно сообщить, что заголовок уже занят, ещё до того, как он допишет текст: проверка пройдёт по правилам `StorePost` без сохранения поста.
+
+<a name="enabling-precognition-on-a-route"></a>
+#### Включение Precognition для маршрута
+
+В `src/routes/web.rs` вызовите `precognitive` для маршрута, который обрабатывает форму.
+
+```rust
+route.post("/posts", posts::store).precognitive();
+```
+
+Можно также вызвать `precognitive` для [группы маршрутов](routing.md#route-groups), чтобы включить валидацию на лету для всех маршрутов группы.
+
+```rust
+route.precognitive().group(|route| {
+    route.post("/posts", posts::store);
+    route.patch("/posts/{post}", posts::update);
+});
+```
+
+Когда фронтенд отправляет запрос на валидацию с заголовком `Precognition: true`, Laravel находит подходящий маршрут и запускает все его middleware, как при обычной отправке формы. Затем Laravel подготавливает аргумент обработчика `Valid<T>`, выполняет проверки авторизации и применяет правила валидации к проверяемым полям.
+
+После валидации Laravel завершает обработку запроса до вызова обработчика маршрута. Если поля прошли проверку, Laravel вернёт пустой ответ `204 No Content`. При ошибках он вернёт JSON-ответ с кодом `422` и сообщениями об ошибках, которые Inertia сможет показать рядом с полями формы. Laravel не запускает обработчик, поэтому тот не пишет в базу данных и не вызывает других побочных эффектов. Если вы вручную вызываете `request.validate()` внутри обработчика, эти вызовы при валидации на лету тоже не выполняются.
+
+<a name="validating-form-fields"></a>
+#### Валидация полей формы
+
+В helper [`useForm`](https://laravel.com/inertia/docs/forms) из Inertia уже встроена поддержка Precognition, поэтому для валидации на лету отдельный пакет JavaScript не нужен. Передайте HTTP-метод и URL нужного endpoint в `useForm`. Когда нужно проверить поле по правилам бэкенда, вызовите `form.validate` с именем этого поля. Например, заголовок поста можно проверять, как только пользователь покинет поле ввода.
+
+```tsx
+import { useForm } from "@inertiajs/react";
+
+export default function PostTitle() {
+    const form = useForm("post", "/posts", { title: "", body: "" });
+
+    return (
+        <label>
+            Title
+            <input
+                value={form.data.title}
+                onChange={event => form.setData("title", event.target.value)}
+                onBlur={() => form.validate("title")}
+            />
+            {form.errors.title && <span>{form.errors.title}</span>}
+        </label>
+    );
+}
+```
+
+При вызове `form.validate("title")` Inertia отправляет текущие значения формы на `/posts` вместе с заголовком `Precognition-Validate-Only: title`. Остальные значения нужны, чтобы по-прежнему работали правила, которые зависят от других полей, например подтверждение пароля или условные правила. Заголовок указывает Laravel вернуть ошибки только для запрошенного поля.
+
+Когда пользователь отправит форму, Laravel проверит все поля как обычно. Убедитесь, что маршрут использует `POST`, `PUT` или `PATCH`. Запросы `GET` и `DELETE` передают данные в строке запроса, а не в его теле.
+
+При валидации на лету Laravel вызывает [функцию `rules`](#adding-rules-from-the-request), даже если пользователь пока заполнил только одно поле. Если другое поле ещё пустое или пользователь не закончил его заполнять, в `self` на момент вызова `rules` может оказаться значение по умолчанию для этого поля. Например, для пустого целочисленного поля это `0`.
+
+<a name="handling-file-uploads"></a>
+#### Обработка загрузки файлов
+
+По умолчанию Inertia исключает поля загрузки файлов из запросов на валидацию на лету, чтобы не отправлять большие файлы при каждом переходе между полями. Если в форме нужен файл, например изображение обложки поста, объявите поле как `Option<UploadedFile>`. Проверяйте `request.is_precognitive()` в [функции `rules`](#adding-rules-from-the-request), чтобы требовать файл только при отправке формы.
+
+```rust
+use laravel::http::UploadedFile;
+use laravel::prelude::*;
+use laravel::validation::{Rule, Rules};
+
+#[laravel::input]
+#[validate(authenticated, rules = Self::rules)]
+pub struct StorePost {
+    #[validate(required, max_length(255))]
+    pub title: String,
+    #[validate(image, max_kilobytes(2048))]
+    pub cover: Option<UploadedFile>,
+}
+
+impl StorePost {
+    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        if request.is_precognitive() {
+            return Ok(rules);
+        }
+
+        Ok(rules.field("cover", [Rule::required()]))
+    }
+}
+```
+
+Если нужно валидировать загружаемые файлы на лету, например проверить тип или размер изображения до отправки формы, вызовите `validateFiles` у формы Inertia.
+
+```tsx
+const form = useForm("post", "/posts", {
+    title: "",
+    cover: null as File | null,
+});
+
+form.validateFiles();
+```
+
+<a name="managing-middleware-side-effects"></a>
+#### Управление побочными эффектами middleware
+
+Precognition запускает middleware маршрута до завершения обработки запроса. Проверьте, нет ли у них побочных эффектов, которые не нужны при валидации на лету, например записи активности пользователя или увеличения счётчика аналитики. В middleware маршрута вызовите `request.is_precognitive()`, чтобы пропустить эти действия при такой валидации.
+
+```rust
+use laravel::http::{Next, Request, Response, middleware};
+
+#[middleware]
+pub async fn record_activity(request: Request, next: Next) -> Response {
+    if !request.is_precognitive() {
+        // Record the user's activity...
+    }
+
+    next.run(request).await
+}
+```
+
+Глобальный middleware выполняется до того, как Laravel подберёт маршрут, поэтому по `request.is_precognitive()` ещё нельзя определить, обрабатывается ли запрос через Precognition. В глобальном middleware используйте `request.is_attempting_precognition()`, чтобы проверить, отправил ли клиент заголовок `Precognition: true`. Сам по себе заголовок не означает, что для подобранного маршрута включён Precognition.
+
+<a name="testing-precognition"></a>
+#### Тестирование Precognition
+
+Чтобы проверить валидацию на лету в [HTTP-тестах](testing.md), добавьте вызов `.precognitive()` в цепочку методов тестового запроса. Вызов `.precognitive()` добавляет заголовки `Precognition: true` и `Accept: application/json`, которые Inertia отправляет из браузера.
+
+Чтобы убедиться, что одно поле проходит валидацию, пока остальные поля формы ещё пусты, добавьте заголовок `Precognition-Validate-Only` и вызовите `assert_successful_precognition()`. Этот assertion проверяет, что Laravel вернул `204 No Content` с заголовками `Precognition: true` и `Precognition-Success: true`. Такой ответ означает, что поле прошло валидацию и обработчик маршрута не запускался.
+
+```rust
+app.post("/posts")
+    .precognitive()
+    .header("Precognition-Validate-Only", "title")
+    .json(json!({ "title": "A day in Kyoto", "body": "" }))
+    .await
+    .assert_successful_precognition();
+```
+
+Если проверяемое поле не прошло валидацию, Laravel возвращает ответ с кодом `422` и ошибками только для полей, запрошенных для проверки. Ошибки остальных полей в ответ не попадают.
+
+```rust
+app.post("/posts")
+    .precognitive()
+    .header("Precognition-Validate-Only", "title")
+    .json(json!({ "title": "", "body": "" }))
+    .await
+    .assert_status(422)
+    .assert_invalid(&["title"])
+    .assert_valid(&["body"]);
 ```
 
 <a name="validating-in-a-handler"></a>
@@ -1262,7 +1405,11 @@ pub async fn update(
 }
 ```
 
-Правило находит команду так же, как аргумент обработчика `team: Team`, поэтому оно работает и на маршруте команды, который использует slug.
+Правило находит команду так же, как аргумент обработчика `team: Team`, поэтому оно работает и на маршруте команды, который использует slug. Если опустить имя параметра, Laravel возьмёт имя модели в snake_case. По `Team::name` Laravel определяет, что нужно искать `{team}`.
+
+```rust
+#[validate(required, unique(Team::name, ignore = route))]
+```
 
 Параметр `ignore = user` получает пользователя из сессии, поэтому нужен маршрут с сессией или [guard запроса](authentication.md). Если ID берётся из другого источника, добавьте правило через `Rule::unique(..).ignore(id)` в [функции `rules`](#adding-rules-from-the-request) или проверьте запись в обработчике и верните ошибку через [`invalid!`](#adding-errors-after-validation).
 
@@ -1298,7 +1445,10 @@ pub struct StoreIssue {
     #[serde(default)]
     #[validate(
         max_items(10),
-        each(exists(Label::id, filter = Label::project_id.eq(route::<Project>("project")))),
+        each(exists(
+            Label::id,
+            filter = Label::project_id.eq(route::<Project>("project")),
+        )),
     )]
     label_ids: Vec<i64>,
 }
@@ -1316,30 +1466,33 @@ pub async fn store(
 
 Если метка относится к другому проекту, проверка завершится ошибкой «The selected label_ids.0 is invalid.»
 
+Параметр `{project}` совпадает с именем `Project` в snake_case, поэтому `route::<Project>("project")` можно сократить до `route::<Project>()`.
+
+```rust
+#[validate(each(exists(
+    Label::id,
+    filter = Label::project_id.eq(route::<Project>()),
+)))]
+```
+
 Если условию нужен параметр маршрута, которому не соответствует модель, добавьте правило в [функции `rules`](#adding-rules-from-the-request). Например, если адрес электронной почты в приглашении должен быть уникальным в пределах указанной в маршруте команды, прочитайте параметр маршрута и используйте его в фильтре `Rule::unique`.
 
 ```rust
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules, ValidatesRequest};
+use laravel::validation::{Rule, Rules};
 
 use crate::models::Member;
 
 #[laravel::input]
+#[validate(authenticated, rules = Self::rules)]
 pub struct StoreInvitation {
     #[validate(required, email)]
     email: String,
 }
 
-impl ValidatesRequest for StoreInvitation {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        Ok(request.authenticated().await?)
-    }
-
+impl StoreInvitation {
     async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        let team: i64 = request
-            .route("team")
-            .and_then(|id| id.parse().ok())
-            .or_abort(404)?;
+        let team: i64 = request.route_as("team")?;
 
         Ok(rules.field(
             "email",
@@ -1808,6 +1961,38 @@ slug: String,
 ```
 
 Как и большинство встроенных правил, собственное правило пропускает отсутствующие поля, пустые строки и `null` в полях, которые допускают это значение. Чтобы проверять и эти значения, возвращайте `true` из метода `implicit` вашего правила.
+
+<a name="deserializing-field-values"></a>
+#### Десериализация значений полей
+
+Если правило сравнивает несколько значений в объекте, с помощью `deserialize` можно прочитать объект как структуру. Например, границы диапазона цен могут прийти в виде чисел в JSON или текста из формы. В обоих случаях Laravel прочитает минимум и максимум как целые числа.
+
+```rust
+#[derive(Deserialize)]
+struct Range {
+    min: u32,
+    max: u32,
+}
+
+struct Ordered;
+
+impl ValidationRule for Ordered {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        let Some(value) = field.value else {
+            return Ok(());
+        };
+
+        let range = value.deserialize::<Range>()
+            .map_err(|_| field.reject("Enter two whole numbers."))?;
+
+        if range.min > range.max {
+            return Err(field.reject("The minimum exceeds the maximum."));
+        }
+
+        Ok(())
+    }
+}
+```
 
 <a name="async-rules"></a>
 ### Асинхронные проверки

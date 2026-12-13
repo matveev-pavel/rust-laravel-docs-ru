@@ -833,13 +833,24 @@ async fn shipping_an_order_emails_the_customer(app: Application) -> laravel::Res
 
     app.post(format!("/orders/{}/ship", order.id)).await.assert_redirect();
 
-    mail.assert_queued_where::<OrderShipped>(|queued| {
-        queued.mailable().order.id == order.id
-            && queued.has_to("taylor@laravel.com")
-    });
+    mail.assert_queued_to::<OrderShipped>(&user);
 
     Ok(())
 }
+```
+
+`assert_queued_to` проверяет получателей письма в поле `To`. В метод можно передать адрес электронной почты или пользователя, которого можно преобразовать в `Address`. Если приложение отправляет письмо сразу, используйте `assert_sent_to`:
+
+```rust
+mail.assert_sent_to::<OrderShipped>("taylor@laravel.com");
+```
+
+Если у покупателя несколько заказов, может понадобиться проверить, о каком заказе письмо. С помощью `assert_queued_where` проверьте получателя и заказ в одном и том же письме. Assertion проходит, если хотя бы одно письмо в queue удовлетворяет обоим условиям:
+
+```rust
+mail.assert_queued_where::<OrderShipped>(|queued| {
+    queued.has_to(&user.email) && queued.mailable().order.id == order.id
+});
 ```
 
 При вызове `send` и `send_background` письмо считается отправленным, а при вызове `queue` — поставленным в queue:
@@ -847,6 +858,7 @@ async fn shipping_an_order_emails_the_customer(app: Application) -> laravel::Res
 | Метод | Что проверяет или возвращает |
 | --- | --- |
 | `assert_sent::<T>()`, `assert_queued::<T>()` | Mailable типа `T` отправлен или поставлен в queue хотя бы один раз |
+| `assert_sent_to::<T>(recipient)`, `assert_queued_to::<T>(recipient)` | Получатель указан в поле `To` отправленного или поставленного в queue письма типа `T` |
 | `assert_sent_where::<T>(predicate)`, `assert_queued_where::<T>(predicate)` | Отправленное или поставленное в queue письмо типа `T` удовлетворяет предикату |
 | `assert_sent_times::<T>(count)`, `assert_queued_times::<T>(count)` | Mailable типа `T` отправлен или поставлен в queue ровно `count` раз |
 | `assert_not_sent::<T>()` | Ни один mailable типа `T` не отправлен и не поставлен в queue |

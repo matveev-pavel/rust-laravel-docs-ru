@@ -97,6 +97,7 @@ pub async fn index() -> laravel::Result<Json<Paginator<Post>>> {
     let posts = Post::query()
         .filter(Post::published.eq(true))
         .order_by(Post::created_at.desc())
+        .order_by(Post::id.desc())
         .paginate(15)
         .await?;
 
@@ -104,21 +105,31 @@ pub async fn index() -> laravel::Result<Json<Paginator<Post>>> {
 }
 ```
 
-При пагинации запроса модели, как и при вызове `get`, все отношения, переданные в [`with`](model-relationships.md), загружаются жадно. Чтобы перед возвратом paginator преобразовать каждую модель, например в структуру ответа с меньшим числом полей, вызовите `map`.
+При пагинации запроса модели, как и при вызове `get`, все отношения, переданные в [`with`](model-relationships.md), загружаются жадно. Если в ответе нужны только отдельные поля, вызовите `map` и верните полученный paginator в формате JSON. С той же моделью `Post` и теми же импортами обработчик будет выглядеть так:
 
 ```rust
+use serde::Serialize;
+
 #[derive(Serialize)]
 pub struct PostSummary {
     id: i64,
     title: String,
 }
 
-let posts = Post::query()
-    .order_by(Post::id.desc())
-    .paginate(15)
-    .await?
-    .map(|post| PostSummary { id: post.id, title: post.title });
+pub async fn index() -> laravel::Result<Json<Paginator<PostSummary>>> {
+    let posts = Post::query()
+        .filter(Post::published.eq(true))
+        .order_by(Post::created_at.desc())
+        .order_by(Post::id.desc())
+        .paginate(15)
+        .await?
+        .map(|post| PostSummary { id: post.id, title: post.title });
+
+    Ok(Json(posts))
+}
 ```
+
+Каждый элемент в `data` теперь содержит только `id` и `title`. Поля пагинации, например `current_page` и `total`, остаются на верхнем уровне рядом с `data`. Ссылки пагинации тоже сохраняются.
 
 <a name="cursor-pagination"></a>
 ### Пагинация по курсору
@@ -217,7 +228,7 @@ pub struct Filters {
 
 pub async fn index(Query(filters): Query<Filters>) -> laravel::Result<Page> {
     let users = User::query()
-        .filter(filters.search.as_ref().map(|term| User::name.contains(term)))
+        .filter(User::name.contains_if_some(&filters.search))
         .order_by(User::name)
         .paginate(15)
         .await?
@@ -468,7 +479,7 @@ pub async fn index() -> Page {
 
 `inertia::scroll(posts)` оборачивает уже полученный paginator. Значения, переданные в props напрямую, вычисляются ещё до того, как Inertia проверит, какие props запрошены. Поэтому, если у страницы есть другие props, лучше используйте `scroll_with`.
 
-На странице оберните элементы в `<InfiniteScroll>` и укажите в `data` имя нужного поля из props. В props можно также передать `loading`, чтобы показать индикатор, пока загружается следующая страница.
+На странице оберните элементы в `<InfiniteScroll>` и укажите в `data` имя нужного поля из props. В props компонента можно также передать `loading`, чтобы показать индикатор, пока загружается следующая страница.
 
 ```tsx
 import { InfiniteScroll } from '@inertiajs/react';
@@ -484,7 +495,7 @@ export default function Index({ posts }) {
 }
 ```
 
-Чтобы вместо автоматической подгрузки при прокрутке показать кнопку «Загрузить ещё», добавьте в props `manual`, а в `next` передайте функцию рендеринга, которая принимает `loading`, `fetch` и `hasMore`.
+Чтобы вместо автоматической подгрузки при прокрутке показать кнопку «Загрузить ещё», добавьте в props компонента `manual`, а в `next` передайте функцию рендеринга, которая принимает `loading`, `fetch` и `hasMore`.
 
 ```tsx
 import { InfiniteScroll } from '@inertiajs/react';
@@ -510,4 +521,4 @@ export default function Index({ posts }) {
 }
 ```
 
-Дополнительные возможности, в том числе обратная прокрутка, буферы прокрутки и табличная разметка, описаны в [документации Inertia по бесконечной прокрутке](https://inertiajs.com/docs/v3/data-props/infinite-scroll).
+Дополнительные возможности, в том числе обратная прокрутка, буферы прокрутки и табличная разметка, описаны в [документации Inertia по бесконечной прокрутке](https://laravel.com/inertia/docs/infinite-scroll).

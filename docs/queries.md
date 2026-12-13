@@ -82,7 +82,9 @@ let users: Vec<User> = active.order_by("id").limit(20).get().await?;
 | --- | --- |
 | `get::<T>()` | Все строки в виде `Vec<T>` |
 | `first::<T>()` | Первую строку или `None` |
+| `first_or_fail::<T>()` | Первую строку или ошибку с кодом `404`, если подходящих строк нет |
 | `find::<T>(id)` | Строку, у которой значение в столбце `id` равно `id`, или `None` |
+| `find_or_fail::<T>(id)` | Строку с указанным `id` или ошибку с кодом `404`, если такой строки нет |
 | `sole::<T>()` | Единственную подходящую строку. Возвращает ошибку с кодом `404`, если подходящих строк нет, и с кодом `500`, если их несколько |
 | `value::<T>(column)` | Значение одного столбца из первой строки или `None` |
 | `pluck::<T>(column)` | Значения одного столбца из всех строк в виде `Vec<T>` |
@@ -104,14 +106,23 @@ let titles: Vec<String> = db::table("posts")
     .await?;
 ```
 
-Чтобы при отсутствии строки вернуть ответ с кодом `404`, используйте `or_abort` из прелюдии:
+Если странице нужна конкретная строка, найдите её по ID с помощью `find_or_fail`. Если такой строки нет, Laravel вернёт ответ с кодом `404`:
 
 ```rust
 pub async fn show(Params(id): Params<i64>) -> laravel::Result<Json<User>> {
-    let user: User = db::table("users").find(id).await?.or_abort(404)?;
+    let user: User = db::table("users").find_or_fail(id).await?;
 
     Ok(Json(user))
 }
+```
+
+Чтобы вернуть ответ с кодом `404`, если ни одна строка не удовлетворяет другому условию, используйте `first_or_fail`:
+
+```rust
+let user: User = db::table("users")
+    .filter(col("email").eq("taylor@laravel.com"))
+    .first_or_fail()
+    .await?;
 ```
 
 Строки также можно преобразовывать в кортежи. Порядок элементов кортежа соответствует порядку выбранных столбцов. Например, можно выбрать два столбца, получить пары значений и собрать их в `HashMap`:
@@ -292,32 +303,32 @@ where "published" = $1
 
 Условия из нескольких вызовов `filter` объединяются через `and`. В сгенерированном SQL условия каждого вызова заключены в отдельные скобки. Поэтому `or` (`|`) внутри одного вызова `filter` не может обойти ограничения, добавленные другим вызовом `filter`.
 
-Условие — это значение. Его можно присвоить переменной, передать в функцию или собрать в цикле. Функции `db::any` и `db::all` объединяют условия из списка. Метод `filter` пропускает значения `None`. Это удобно для форм поиска с необязательными фильтрами:
+Условие — это значение. Его можно присвоить переменной, передать в функцию или собрать в цикле. Чтобы найти строки, которые удовлетворяют хотя бы одному условию из списка, используйте `db::any`. Чтобы найти строки, которые удовлетворяют всем условиям, используйте `db::all`.
+
+В форме поиска обычно нужно пропускать поля, которые пользователь оставил пустыми. Методы `eq_if_some` и `contains_if_some` применяют `eq` и `contains`, только если передать значение. Если передать `None`, они возвращают `None`, а `filter` его пропускает.
+
+Например, этот обработчик берёт фильтры из [строки запроса](requests.md#query-string-input). Запрос к `/users?role=admin&name=Taylor` находит администраторов, чьи имена содержат «Taylor». Если указать и имя, и адрес электронной почты, `db::any_present` объединит эти условия через `or`. Если не указать ни имени, ни адреса, Laravel отфильтрует пользователей только по роли:
 
 ```rust
-use laravel::db::{self, Condition, col};
+use laravel::db::{self, col};
 use laravel::prelude::*;
 
-#[laravel::input]
-#[validate(anyone)]
+#[laravel::query]
 pub struct UserSearch {
     role: Option<String>,
     name: Option<String>,
     email: Option<String>,
 }
 
-pub async fn index(search: Valid<UserSearch>) -> laravel::Result<Json<Vec<User>>> {
-    let terms: Vec<Condition> = [
-        search.name.as_deref().map(|name| col("name").contains(name)),
-        search.email.as_deref().map(|email| col("email").contains(email)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-
+pub async fn index(
+    Query(search): Query<UserSearch>,
+) -> laravel::Result<Json<Vec<User>>> {
     let users = db::table("users")
-        .filter(search.role.as_deref().map(|role| col("role").eq(role)))
-        .when(!terms.is_empty(), |query| query.filter(db::any(terms)))
+        .filter(col("role").eq_if_some(search.role))
+        .filter(db::any_present([
+            col("name").contains_if_some(search.name),
+            col("email").contains_if_some(search.email),
+        ]))
         .get()
         .await?;
 
@@ -325,7 +336,7 @@ pub async fn index(search: Valid<UserSearch>) -> laravel::Result<Json<Vec<User>>
 }
 ```
 
-Перед фильтрацией обработчик проверяет, не пуст ли список условий. Без условий `db::any` не находит ни одной строки, а пустая форма поиска должна показывать всех пользователей. Без условий `db::all` находит все строки.
+Пустая форма поиска показывает всех пользователей. Напротив, без условий `db::any` не находит ни одной строки. Без условий `db::all` находит все строки.
 
 <a name="lists-and-ranges"></a>
 ### Списки и диапазоны
@@ -604,6 +615,14 @@ db::table("users").order_by("id").for_page(3, 15); // limit 15 offset 30
 ```
 
 Чтобы взять номер текущей страницы из HTTP-запроса и автоматически сгенерировать ссылки для перехода между страницами, используйте `paginate`. Подробнее об этом в [руководстве по пагинации](pagination.md).
+
+Чтобы убрать из запроса уже заданный лимит или смещение (например, если их задал общий helper), вызовите `without_limit` или `without_offset`:
+
+```rust
+let page = db::table("users").order_by("id").for_page(3, 15);
+
+let every_user = page.without_limit().without_offset();
+```
 
 <a name="conditional-clauses"></a>
 ## Добавление частей запроса по условию
