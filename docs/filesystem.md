@@ -142,7 +142,9 @@ AWS_URL=https://cdn.example.com
 
 `AWS_URL` задаёт базовый URL для [публичных URL файлов](#file-urls). Например, можно указать домен CDN. Публичный доступ к файлам на чтение определяется политикой бакета. Laravel никогда не меняет ACL объектов, поэтому генерация публичного URL для файла в приватном бакете не открывает к нему доступ.
 
-Чтобы настроить дополнительный бакет S3, добавьте `S3Disk` в `src/config/filesystems.rs`. Для настройки диска можно вызвать методы `credentials`, `endpoint`, `path_style` и `public_url` цепочкой:
+Задайте `AWS_PREFIX`, чтобы хранить файлы с общим префиксом. При `AWS_PREFIX=team` запись файла `reports/may.pdf` создаёт объект `team/reports/may.pdf`. Публичные и временные URL содержат `team/`, а при получении списка файлов возвращается путь `reports/may.pdf`.
+
+Чтобы настроить ещё один диск, добавьте `S3Disk` в `src/config/filesystems.rs`:
 
 ```rust
 use laravel::config::filesystems::S3Disk;
@@ -150,6 +152,7 @@ use laravel::config::filesystems::S3Disk;
 filesystems.add_disk(
     "documents",
     S3Disk::new("acme-documents", "eu-west-1")
+        .prefix("team")
         .credentials(
             env.get::<String>("DOCS_AWS_ACCESS_KEY_ID").unwrap_or_default(),
             env.get::<String>("DOCS_AWS_SECRET_ACCESS_KEY").unwrap_or_default(),
