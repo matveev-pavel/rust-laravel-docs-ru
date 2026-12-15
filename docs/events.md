@@ -158,6 +158,16 @@ pub async fn place_order(user: &User, total: i64) -> laravel::Result<Order> {
 
 `dispatch` вызывает listener события последовательно и завершается, когда все они отработают.
 
+Чтобы проверить, зарегистрирован ли для события хотя бы один listener, вызовите функцию `has_listeners`:
+
+```rust
+use laravel::event;
+
+if event::has_listeners::<OrderPlaced>() {
+    // ...
+}
+```
+
 <a name="failures-and-cancellation"></a>
 ### Сбои
 

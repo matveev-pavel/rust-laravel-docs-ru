@@ -267,7 +267,7 @@ pub struct User {
 #[laravel::input]
 #[derive(Clone, Debug, PartialEq, Serialize, db::Json)]
 pub struct Preferences {
-    #[validate(one_of("light", "dark"))]
+    #[validate(one_of(["light", "dark"]))]
     pub theme: String,
     pub notifications: bool,
 }

@@ -474,10 +474,11 @@ app.get("/api/posts")
     .assert_header_present("etag")
     .assert_header_missing("x-powered-by");
 
-app.get("/invoices/1/download")
-    .await
-    .assert_ok()
-    .assert_download("invoice-1.pdf");
+let response = app.get("/invoices/1/download").await;
+
+response.assert_ok().assert_download("invoice-1.pdf");
+
+assert!(response.bytes().starts_with(b"%PDF-"));
 ```
 
 | Метод | Что проверяет |
@@ -537,7 +538,9 @@ app.post("/settings/password")
 <a name="inspecting-responses-directly"></a>
 ### Прямой доступ к данным ответа
 
-Если этих helper недостаточно для ваших assertion, обращайтесь к данным ответа напрямую через `status()`, `header(name)`, `cookie(name)`, `text()` и `json()`. Каждый assertion заимствует ответ, поэтому сохраните его в переменной, если хотите также использовать его cookie повторно или вывести тело ответа при отладке:
+Для собственных assertion обращайтесь к данным ответа напрямую через `status()`, `header(name)`, `cookie(name)`, `bytes()`, `text()` и `json()`. Для скачиваемых двоичных файлов используйте `bytes()`, поскольку `text()` заменяет некорректные последовательности UTF-8.
+
+Каждый assertion заимствует ответ, поэтому сохраните его в переменной, если хотите также использовать его cookie повторно или вывести тело ответа при отладке:
 
 ```rust
 let response = app.get("/posts").await;

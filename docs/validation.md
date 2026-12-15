@@ -179,7 +179,7 @@ pub struct EditProfile {
 <a name="enum-and-id-fields"></a>
 ### Поля с перечислениями и ID
 
-Форма часто предлагает фиксированный набор вариантов. Например, новый пост можно оставить черновиком или сразу опубликовать. Чтобы поле принимало один из этих вариантов, объявите его тип собственным перечислением с derive `Enum`, как для [столбца с перечислением](models.md#enum-columns). Поле будет принимать только имена вариантов в Serde. Так, с атрибутом `#[serde(rename_all = "snake_case")]` значение `visibility=published` преобразуется в `Visibility::Published`, а `visibility=archived` не проходит валидацию.
+Новый пост можно сохранить как черновик или сразу опубликовать. В архив можно перенести только уже существующий пост. Добавьте к типу поля derive `Enum`, как для [столбца с перечислением](models.md#enum-columns). Затем передайте в `one_of` варианты, допустимые при создании поста.
 
 ```rust
 use laravel::prelude::*;
@@ -190,17 +190,19 @@ use serde::{Deserialize, Serialize};
 pub enum Visibility {
     Draft,
     Published,
+    Archived,
 }
 
 #[laravel::input]
 pub struct StorePost {
     #[validate(required, max_length(255))]
     title: String,
+    #[validate(one_of([Visibility::Draft, Visibility::Published]))]
     visibility: Visibility,
 }
 ```
 
-Правила вроде `one_of` и `distinct` при сравнении используют имя варианта в Serde. Поэтому указывайте `one_of("draft")` вместо имени варианта в Rust.
+Laravel сравнивает варианты по их именам в Serde. Поэтому значение `visibility=published` преобразуется в `Visibility::Published`, а `visibility=archived` не проходит валидацию. Варианты перечисления можно также передавать в `not_one_of`, `contains`, `doesnt_contain` и в [условные правила](#conditional-rules).
 
 Некоторые приложения заворачивают ID в собственные типы, чтобы нельзя было передать `CategoryId` там, где ожидается `UserId`. Добавьте к типу-обёртке derive `Newtype`, и поле будет принимать и валидировать те же входные данные, что и тип внутри обёртки.
 
@@ -616,7 +618,7 @@ use laravel::validation::{Rule, Rules};
 #[laravel::input]
 #[validate(authenticated, rules = Self::rules)]
 pub struct StoreWebhook {
-    #[validate(required, one_of("http", "queue"))]
+    #[validate(required, one_of(["http", "queue"]))]
     kind: String,
     #[validate(required)]
     target: String,
@@ -1049,7 +1051,7 @@ pub async fn index(Query(filters): Query<IssueFilters>) -> Page {
 pub struct StorePost {
     #[validate(required, max_length(100))]
     title: String,
-    #[validate(required, one_of("draft", "published"))]
+    #[validate(required, one_of(["draft", "published"]))]
     status: String,
 }
 ```
@@ -1072,8 +1074,8 @@ rules
 | `string` | Текст. Для полей `String` это правило уже действует |
 | `min_length(3)` | Текст длиной не менее 3 символов |
 | `max_length(255)` | Текст длиной не более 255 символов |
-| `one_of("draft", "published")` | Одно из перечисленных значений |
-| `not_one_of("admin", "root")` | Любое значение вне списка |
+| `one_of(["draft", "published"])` | Одно из перечисленных значений |
+| `not_one_of(["admin", "root"])` | Любое значение вне списка |
 | `confirmed` | Совпадает со значением поля `<name>_confirmation` (например, `password_confirmation`) |
 | `same(email)` | Совпадает со значением другого поля |
 | `different(username)` | Отличается от значения другого поля |
@@ -1633,7 +1635,7 @@ Middleware [`LimitUploads`](middleware.md#body-size) отклоняет слиш
 ```rust
 #[laravel::input]
 pub struct StoreShipment {
-    #[validate(required, one_of("ship", "pickup"))]
+    #[validate(required, one_of(["ship", "pickup"]))]
     delivery: String,
     #[validate(required_if(delivery, "ship"))]
     address: Option<String>,
@@ -1704,6 +1706,17 @@ pub struct StoreOrder {
 ```
 
 Правила, добавленные из кода, например в [функции `rules`](#adding-rules-from-the-request), работают напрямую с входными данными запроса. Указывайте имена полей в том виде, в каком они приходят в запросе (например, `"phoneNumber"`).
+
+Передайте массив в `prohibited_unless`, чтобы разрешить заполнение поля, когда значение другого поля совпадает с одним из элементов массива.
+
+```rust
+#[laravel::input]
+pub struct UpdateOrder {
+    status: String,
+    #[validate(prohibited_unless(status, ["shipped", "delivered"]))]
+    tracking_number: Option<String>,
+}
+```
 
 Значение должно точно совпадать со значением в правиле. Так, правило `required_if(country, "US")` не применяется, если запрос передаёт `"us"`.
 
@@ -1799,8 +1812,8 @@ pub struct OrderItem {
 | `min_items(1)` | Не менее 1 элемента |
 | `max_items(10)` | Не более 10 элементов |
 | `distinct` | Нет повторяющихся элементов |
-| `contains("editor")` | Содержит все перечисленные значения |
-| `doesnt_contain("admin")` | Не содержит ни одного из перечисленных значений |
+| `contains(["editor", "reviewer"])` | Содержит все перечисленные значения |
+| `doesnt_contain(["admin", "owner"])` | Не содержит ни одного из перечисленных значений |
 | `list` | Ключи идут по порядку — `0`, `1`, `2` и так далее |
 
 Тип `Option<Vec<T>>` допускает отсутствие списка, а `Vec<Option<T>>` допускает элементы со значением `null`.
@@ -1813,7 +1826,7 @@ pub struct OrderItem {
 ```rust
 #[laravel::input]
 pub struct UpdateRoles {
-    #[validate(required, contains("member"), doesnt_contain("owner"), distinct)]
+    #[validate(required, contains(["member"]), doesnt_contain(["owner"]), distinct)]
     roles: Vec<String>,
 }
 ```

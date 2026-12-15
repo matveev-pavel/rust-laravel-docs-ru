@@ -1766,6 +1766,17 @@ queue.assert_batched(|batch| {
 
 Внутри предиката также можно проверить `then()`, `catch()`, `finally()` и `allows_failures()`. Чтобы убедиться, что ни одного batch не отправили, вызовите `queue.assert_nothing_batched()`.
 
+Чтобы проверить job внутри batch без обращения к `batch.jobs()` по индексу и без ручного разбора цепочек, используйте `assert_batched_job`, `assert_batched_job_times` или `assert_batched_job_where`. Эти assertion ищут job во всех отправленных batch и учитывают каждый job из цепочек по отдельности:
+
+```rust
+queue.assert_batched_job::<ImportCsv>();
+queue.assert_batched_job_times::<ImportCsv>(3);
+
+queue.assert_batched_job_where::<ImportCsv>(|job| job.rows == (1..=100));
+```
+
+Метод `batched_jobs::<T>()` возвращает все job указанного типа из отправленных batch в порядке отправки.
+
 Fake не выполняет callback для batch. Их можно протестировать напрямую через `app.callback`. По умолчанию callback получает искусственно созданный batch из одного job. Batch можно настроить через `total_jobs`, `failed_jobs` и другие подобные методы:
 
 ```rust

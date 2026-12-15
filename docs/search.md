@@ -713,6 +713,15 @@ impl Searchable for Post {}
 TYPESENSE_EMBEDDING_MODEL=ts/all-MiniLM-L12-v2
 ```
 
+Для модели OpenAI также укажите `TYPESENSE_EMBEDDING_API_KEY`. Typesense использует этот ключ, чтобы генерировать эмбеддинги для документов и поисковых запросов:
+
+```ini
+TYPESENSE_EMBEDDING_MODEL=openai/text-embedding-3-small
+TYPESENSE_EMBEDDING_API_KEY=sk-...
+```
+
+После изменения `TYPESENSE_EMBEDDING_API_KEY` пересоздайте коллекцию командами `search:delete-index`, `search:index` и `search:import`. При этом Typesense заново сгенерирует эмбеддинги для всех документов.
+
 <a name="turbopuffer-embeddings"></a>
 #### Turbopuffer
 
