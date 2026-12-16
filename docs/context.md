@@ -6,6 +6,7 @@
 - [Мемоизация с once](#memoizing-with-once)
     - [Значения по ключу](#keyed-values)
     - [Замыкания с once](#once-closures)
+- [Callback при завершении](#finish-callbacks)
 - [Запущенные задачи](#spawned-tasks)
 
 <a name="introduction"></a>
@@ -132,6 +133,50 @@ pub async fn find_user(id: i64) -> laravel::Result<Option<User>> {
 ```
 
 Замыкание не может захватывать переменные, поэтому передайте в ключе всё, от чего зависит вычисляемое значение.
+
+<a name="finish-callbacks"></a>
+## Callback при завершении
+
+Иногда по завершении запроса, команды или job в queue нужно провести асинхронную очистку или выполнить накопленные в буфере операции. Например, при импорте файла может создаваться временный каталог, который нужно удалить, даже если импорт прервётся из-за ошибки. Зарегистрируйте callback через `context::on_finish`:
+
+```rust
+use std::path::PathBuf;
+
+use laravel::context;
+
+pub async fn import_contacts(working_dir: PathBuf) -> laravel::Result<()> {
+    context::on_finish(async move || {
+        tokio::fs::remove_dir_all(&working_dir).await?;
+
+        Ok(())
+    });
+
+    // Read and import the contacts...
+
+    Ok(())
+}
+```
+
+Laravel выполняет все callback в порядке регистрации в том же контексте, даже если обработчик вернул ошибку. Если callback завершается ошибкой или в нём возникает паника, Laravel сообщает об этом и выполняет остальные callback. Ответ и код завершения при этом не меняются.
+
+При обработке HTTP-запроса callback выполняются до отправки ответа. Если callback не должен задерживать ответ, запустите вместо него [фоновую задачу](tasks.md#managed-background-work).
+
+<a name="deduplicating-callbacks"></a>
+#### Дедупликация callback
+
+Если один и тот же код выполняется несколько раз в рамках одного запроса или job (например, listener модели накапливает операции записи в буфере во время массового импорта), передайте ключ в `context::on_finish_for`. Тогда Laravel сохранит только один ожидающий выполнения callback для этого ключа:
+
+```rust
+use laravel::context;
+
+context::on_finish_for("bulk-ops", async || {
+    // Flush buffered changes...
+
+    Ok(())
+});
+```
+
+Повторный вызов `on_finish_for` с тем же ключом заменяет ранее зарегистрированный callback, который ещё не выполнился. Его место в порядке выполнения сохраняется.
 
 <a name="spawned-tasks"></a>
 ## Запущенные задачи

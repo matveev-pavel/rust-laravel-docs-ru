@@ -23,6 +23,7 @@
 - [Транзакции](#transactions)
     - [Обработка взаимных блокировок](#retrying-concurrency-failures)
     - [Действия после commit](#after-commit-work-from-business-logic)
+    - [Отслеживание исхода транзакции](#observing-a-transaction)
     - [Ручное управление транзакцией](#managing-a-transaction-yourself)
 - [Работа с несколькими соединениями](#driver-neutral-connections)
     - [Временная смена соединения по умолчанию](#scoped-default-connections)
@@ -828,8 +829,8 @@ let order_id: i64 = db::transaction(async |tx| {
 
 Некоторые запросы внутри транзакции ведут себя иначе:
 
-- Запрос из задачи, запущенной через `task::spawn`, завершается ошибкой, потому что задача может продолжить работу после завершения транзакции. Дождитесь окончания работы внутри транзакции или запустите задачу после commit.
-- Если запись должна сохраниться даже при откате (например, запись журнала аудита), выполните её через `db::default_connection()?.outside_transaction()`.
+- Запрос из задачи, запущенной через `task::spawn`, завершается ошибкой, потому что задача может продолжить работу после завершения транзакции. Вместо этого дождитесь выполнения работы внутри транзакции или запустите задачу после commit.
+- Чтобы запись в журнале аудита сохранилась даже при откате транзакции, добавьте её через `db::default_connection()?.outside_transaction()`. В SQLite добавляйте запись до начала транзакции или после её завершения. На соединении SQLite, открытом для записи, Laravel захватывает блокировку на запись, как только начинается транзакция.
 - В MySQL и SQLite запрос внутри замыкания `each` завершается ошибкой, потому что курсор удерживает соединение транзакции. Сначала прочитайте строки через `select`.
 - MySQL выполняет commit транзакции при выполнении оператора, который изменяет таблицу (например, `CREATE TABLE`). Поэтому меняйте схему вне транзакций.
 
@@ -884,6 +885,50 @@ db::transaction(async |_| place_order(1, 4_999).await).await?;
 Callback выполняется после освобождения соединения, поэтому из него можно читать данные, которые уже прошли commit. Замыкание должно владеть захваченными значениями, поэтому в примере используется `async move`. Если callback завершается ошибкой, `db::transaction` возвращает `AfterCommitError`, а данные, которые прошли commit, остаются в базе.
 
 Callback, которые должны выполниться после commit, хранятся в памяти. Если процесс остановится до их выполнения, они потеряются. Чтобы действие пережило остановку процесса, [отправьте job в queue](queues.md). Job, отправленные внутри транзакции, автоматически ждут её commit. То же касается [событий](events.md#database-transactions). Исключение составляют listener, помеченные `at_dispatch`.
+
+<a name="observing-a-transaction"></a>
+### Отслеживание исхода транзакции
+
+Иногда нужно узнать, выполнила ли транзакция commit или откатилась, например для сбора метрик или записи в журнал аудита. Вызовите `db::observe_transaction()` внутри транзакции, чтобы получить `TransactionObserver`. Дождаться результата можно в [фоновой задаче](tasks.md#managed-background-work):
+
+```rust
+use laravel::db::{self, TransactionOutcome};
+use laravel::task;
+
+pub fn track_order_outcome(order_id: i64) -> laravel::Result<()> {
+    let Some(observer) = db::observe_transaction() else {
+        return Ok(());
+    };
+
+    task::background(async move {
+        match observer.wait().await {
+            TransactionOutcome::Committed => {
+                tracing::info!(order_id, "Order committed");
+            }
+            TransactionOutcome::RolledBack => {
+                tracing::warn!(order_id, "Order rolled back");
+            }
+            TransactionOutcome::Unknown => {
+                tracing::warn!(order_id, "Order outcome unknown");
+            }
+        }
+
+        Ok(())
+    })
+}
+```
+
+`db::observe_transaction()` возвращает `None` вне транзакции. Если вы [управляете транзакцией вручную](#managing-a-transaction-yourself), вызовите `transaction.observe()` напрямую.
+
+`observer.wait().await` возвращает результат, когда транзакция завершается и её соединение возвращается в пул. Вы получите `Committed`, если самая внешняя транзакция выполнила commit, `RolledBack`, если она откатилась или была уничтожена, и `Unknown`, если соединение разорвалось до ответа базы данных. Не вызывайте `observer.wait().await` внутри отслеживаемой транзакции. Пока выполняется её замыкание, транзакция остаётся открытой.
+
+Чтобы без ожидания проверить, завершилась ли транзакция, вызовите `observer.outcome()`:
+
+```rust
+if let Some(outcome) = observer.outcome() {
+    // The transaction has already finished...
+}
+```
 
 <a name="managing-a-transaction-yourself"></a>
 ### Ручное управление транзакцией

@@ -12,6 +12,7 @@
     - [Привязка существующих аккаунтов](#linking-existing-accounts)
     - [Если пользователь отменил вход](#when-the-user-cancels)
     - [Области доступа и необязательные параметры](#access-scopes-and-optional-parameters)
+    - [Динамическая загрузка учётных данных клиента](#dynamic-client-credentials)
 - [Получение данных пользователя](#retrieving-user-details)
     - [Вход только для аккаунтов вашей организации](#restricting-logins-to-your-organization)
 - [Добавление провайдеров](#adding-providers)
@@ -300,6 +301,35 @@ social::provider(Provider::GOOGLE).with([("prompt", "select_account")]).redirect
 ```
 
 Модуль входа через сторонние сервисы сам задаёт `state`, `scope`, `redirect_uri` и ещё несколько параметров. Если передать любой из них, `with` вызовет панику. Запрашивайте области доступа через `scopes`.
+
+<a name="dynamic-client-credentials"></a>
+### Динамическая загрузка учётных данных клиента
+
+По умолчанию Laravel читает учётные данные OAuth для каждого провайдера из файла `.env`. Если приложению нужно динамически загружать учётные данные во время выполнения (например, в мультитенантном приложении, где каждая команда хранит свой OAuth-клиент в базе данных), передайте структуру `Credentials` методу `client` как при перенаправлении, так и в callback:
+
+```rust
+use laravel::auth::social::{self, Provider};
+use laravel::config::social::Credentials;
+
+let credentials = Credentials {
+    client_id: team.google_client_id.clone(),
+    client_secret: team.google_client_secret.clone(),
+    redirect: Some(format!("/auth/google/callback?team={}", team.id)),
+};
+
+// Redirect...
+social::provider(Provider::GOOGLE)
+    .client(credentials)
+    .redirect()
+
+// Callback...
+let profile = social::provider(Provider::GOOGLE)
+    .client(credentials)
+    .user()
+    .await?;
+```
+
+При вызове `client` Laravel игнорирует переменные окружения провайдера, поэтому их можно оставить незаданными. Убедитесь, что все указанные вами URL для callback зарегистрированы у вашего OAuth-провайдера.
 
 <a name="retrieving-user-details"></a>
 ## Получение данных пользователя

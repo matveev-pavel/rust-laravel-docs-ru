@@ -483,7 +483,7 @@ assert!(response.bytes().starts_with(b"%PDF-"));
 
 | Метод | Что проверяет |
 | --- | --- |
-| `assert_header(name, value)`, `assert_header_contains(name, text)` | Точное значение заголовка или наличие в нём подстроки |
+| `assert_header(name, value)`, `assert_header_contains(name, text)` | Точное значение заголовка или наличие подстроки хотя бы в одном из его значений |
 | `assert_header_present(name)`, `assert_header_missing(name)` | Наличие или отсутствие заголовка |
 | `assert_download(name)` | Что ответ запускает скачивание файла с заданным именем |
 

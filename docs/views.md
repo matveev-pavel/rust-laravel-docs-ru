@@ -8,6 +8,7 @@
 - [Передача данных в представления](#passing-data-to-views)
     - [Общие данные для всех представлений](#sharing-data-with-all-views)
     - [Передача разметки](#passing-markup)
+    - [Передача значений MiniJinja](#passing-minijinja-values)
 - [Рендеринг фрагментов](#rendering-fragments)
 - [Перезагрузка и deploy представлений](#reloading-views)
 - [Представления из пакетов](#views-from-packages)
@@ -191,6 +192,59 @@ pub async fn show(post: Post) -> View {
 
 > [!WARNING]
 > Никогда не передавайте недоверенные входные данные пользователя напрямую в `Html::raw` без предварительного экранирования или очистки. Неэкранированный HTML будет отрендерен как есть, что может привести к атакам с использованием межсайтового скриптинга (XSS).
+
+<a name="passing-minijinja-values"></a>
+### Передача значений MiniJinja
+
+Обычно Laravel сериализует данные представления в JSON, и шаблоны получают обычные словари, списки и примитивные значения. Чтобы шаблон мог работать с динамическим [`Object`](https://docs.rs/minijinja/latest/minijinja/value/trait.Object.html) из MiniJinja (например, со структурой, которая по запросу вычисляет значения свойств или предоставляет методы), передайте [`minijinja::Value`](https://docs.rs/minijinja/latest/minijinja/value/struct.Value.html) напрямую через `with_value`:
+
+```rust
+use std::sync::Arc;
+
+use laravel::prelude::*;
+use laravel::view::View;
+use laravel::view::minijinja::value::{Object, Value, from_args};
+use laravel::view::minijinja::{Error, ErrorKind, State};
+
+#[derive(Debug)]
+struct Entry {
+    slug: String,
+}
+
+impl Object for Entry {
+    fn call_method(
+        self: &Arc<Self>,
+        _state: &State<'_, '_>,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, Error> {
+        match method {
+            "url" => {
+                let (section,): (&str,) = from_args(args)?;
+
+                Ok(Value::from(format!("/{section}/{}", self.slug)))
+            }
+            _ => Err(Error::from(ErrorKind::UnknownMethod)),
+        }
+    }
+}
+
+pub async fn show() -> View {
+    let entry = Entry { slug: "hello".into() };
+
+    view("entries.show", ()).with_value("entry", Value::from_object(entry))
+}
+```
+
+Теперь метод можно вызвать напрямую из самого шаблона, его макета или подключаемых шаблонов:
+
+```html
+<!-- resources/views/entries/show.html -->
+
+<a href="{{ entry.url('blog') }}">Read post</a>
+```
+
+Значения, переданные через `with_value`, имеют приоритет над обычными данными и разметкой с тем же именем. Эти значения специфичны для MiniJinja, поэтому они не попадают в сериализованные данные представления и недоступны для таких assertion, как `assert_view_has`.
 
 <a name="rendering-fragments"></a>
 ## Рендеринг фрагментов

@@ -299,7 +299,7 @@ tracing-subscriber = "0.3"
 ```rust
 // src/app.rs
 use laravel::prelude::*;
-use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
+use sentry::integrations::tracing::{LogLayer, SpanLayer};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::LevelFilter;
 
@@ -307,8 +307,7 @@ Application::configure()
     .with_logging(|logging, _| {
         logging
             .layer(SpanLayer::new().with_filter(LevelFilter::DEBUG))
-            .layer(LogLayer::new().with_filter(LevelFilter::INFO))
-            .layer(ErrorLayer::new().with_filter(LevelFilter::ERROR));
+            .layer(LogLayer::new().with_filter(LevelFilter::INFO));
     })
     .with_services(|app| {
         app.singleton(|_| async {
@@ -322,7 +321,6 @@ Application::configure()
 
 - `SpanLayer` записывает каждый запрос, консольную команду и job в queue как отдельный trace. Имя trace определяется маршрутом, например `GET /users/{user}`. Запросы к базе данных, операции с cache и исходящие HTTP-запросы становятся дочерними span. Фильтр `DEBUG` включает span для базы данных, cache и Redis.
 - `LogLayer` пересылает в log Sentry записи уровня `info` и выше и связывает их с активным trace.
-- `ErrorLayer` создаёт в Sentry карточку ошибки для каждой строки log уровня `error`. Так Sentry получает и необработанные сбои сервера, и ошибки, которые вы сами записываете в log.
 
 При `traces_sample_rate`, равном `1.0`, Sentry собирает все trace. Чтобы ограничить объём данных в production, уменьшите это значение (например, `0.1` соответствует 10%).
 

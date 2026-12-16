@@ -156,7 +156,7 @@ SELECT * FROM posts ORDER BY created_at DESC, id DESC LIMIT 15 OFFSET 7485
 
 ```sql
 SELECT * FROM posts
-WHERE created_at < ? OR (created_at = ? AND id < ?)
+WHERE (created_at, id) < (?, ?)
 ORDER BY created_at DESC, id DESC
 LIMIT 16
 ```
