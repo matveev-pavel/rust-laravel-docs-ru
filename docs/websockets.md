@@ -14,6 +14,7 @@
     - [Обслуживание нескольких приложений](#serving-multiple-applications)
 - [Запуск сервера](#running-the-server)
     - [Отладка](#debugging)
+    - [Middleware](#middleware)
 - [Production](#production)
 
 <a name="introduction"></a>
@@ -241,6 +242,44 @@ laravel reverb:start --debug
 ```
 
 С опцией `--debug` Reverb выводит сведения об открытии и закрытии соединений, подписках на каналы и отписках от них, клиентских событиях, публикации событий с числом получателей для каждого из них и ошибках протокола.
+
+<a name="middleware"></a>
+### Middleware
+
+`reverb:start` запускает собственный HTTP-сервер, поэтому [middleware](middleware.md) приложения не применяется к запросам Reverb автоматически. Чтобы middleware выполнялся перед обработкой запросов в Reverb, зарегистрируйте его с помощью `with_reverb` в `src/app.rs`. Этот метод принимает те же функции с атрибутом `#[middleware]`, что и `with_middleware`, поэтому один и тот же middleware можно использовать и в приложении, и в Reverb.
+
+Например, если Reverb работает за обратным прокси, который добавляет заголовок с секретом, можно отклонять запросы, поступившие в обход прокси:
+
+```rust
+use laravel::http::{Next, Request, Response, middleware};
+
+#[middleware]
+pub async fn ensure_proxied(request: Request, next: Next) -> laravel::Result<Response> {
+    let secret = std::env::var("PROXY_SECRET").ok().filter(|s| !s.is_empty());
+
+    if secret.is_none() || request.header("x-proxy-secret") != secret.as_deref() {
+        return Err(laravel::abort(403));
+    }
+
+    Ok(next.run(request).await)
+}
+```
+
+Затем зарегистрируйте middleware в `src/app.rs`:
+
+```rust
+use crate::http::middleware::ensure_proxied;
+
+Application::configure()
+    // ...
+    .with_reverb(|reverb, _| {
+        reverb.middleware(ensure_proxied);
+    })
+```
+
+Reverb выполняет этот middleware для каждого входящего запроса к своему серверу, включая запросы на переход с HTTP на WebSocket (`/app/{key}`), запросы к API публикации (`/apps`) и health check по пути `/up`. Middleware выполняется один раз при открытии соединения и не вызывается для отдельных сообщений WebSocket. Чтобы пропустить проверки для конкретного endpoint, например `/up`, проверьте путь с помощью `request.path()`. Если вернуть ответ до вызова `next`, Reverb отправит обычный HTTP-ответ без переключения протокола.
+
+Reverb обслуживает собственные маршруты, поэтому глобальные middleware приложения и middleware групп `web` и `api` здесь не выполняются. У middleware Reverb нет доступа к сессии, cookie и вошедшему пользователю, но он может читать конфигурацию через `laravel::config()` и получать [сервисы](container.md) из контейнера. Если вернуть ошибку, например `abort(403)`, Reverb отправит ответ с соответствующим кодом состояния и пустым телом. Сведения об ошибках сервера и паниках по-прежнему передаются вашим [обработчикам сообщений об ошибках](errors.md#reporting-errors).
 
 <a name="production"></a>
 ## Production
