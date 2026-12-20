@@ -592,23 +592,30 @@ table.vector("embedding", 1536).nullable().index();
 <a name="registering-an-embedder"></a>
 #### Регистрация генератора эмбеддингов
 
-Laravel сам не обращается к провайдеру эмбеддингов, поэтому зарегистрируйте функцию генерации эмбеддингов через `app.search().embed_with` в `src/app.rs`. Функция получает `Vec<String>` и возвращает по одному `laravel::db::Vector` на каждый входной текст в том же порядке:
+Если [AI SDK](ai.md#embeddings) включён через feature `ai`, Laravel автоматически генерирует эмбеддинги, используя провайдера из `AI_EMBEDDINGS_PROVIDER` и размерность, указанную в модели. Laravel сам передаёт подсказки для документов и поисковых запросов и управляет cache эмбеддингов. Дополнительная настройка в `src/app.rs` не нужна.
+
+Если вы не используете feature `ai` или хотите заменить генератор эмбеддингов для поиска (например, чтобы указать другого провайдера или другую модель), зарегистрируйте функцию генерации эмбеддингов через `app.search().embed_with` в `src/app.rs`. Функция получает `Vec<String>` и возвращает по одному `laravel::db::Vector` на каждый входной текст в том же порядке:
 
 ```rust
 // src/app.rs
+use laravel::ai;
 use laravel::db::Vector;
 
 Application::configure()
     .with_services(|app| {
         app.search().embed_with(|texts: Vec<String>| async move {
-            // Generate embeddings with OpenAI or another provider...
-            Ok(Vec::<Vector>::new())
+            let response = ai::embeddings(texts)
+                .provider("openai")
+                .dimensions(1536)
+                .await?;
+
+            Ok(response.embeddings.into_iter().map(Vector::from).collect())
         });
     })
     // ...
 ```
 
-После регистрации Laravel генерирует эмбеддинги при каждой [синхронизации](#keeping-the-index-in-sync) модели (до 100 строк за вызов). Даже в движке `database` Laravel генерирует эмбеддинги после `create!` и после обновления размеченных полей. Вектор сохраняется в столбец `embedding` и не запускает повторную синхронизацию. Чтобы сгенерировать эмбеддинги для существующих строк, запустите [`search:import`](#importing-and-flushing).
+Laravel генерирует эмбеддинги при каждой [синхронизации](#keeping-the-index-in-sync) модели (до 100 строк за вызов). Даже в движке `database` Laravel генерирует эмбеддинги после `create!` и после обновления размеченных полей. Вектор сохраняется в столбец `embedding` и не запускает повторную синхронизацию. Чтобы сгенерировать эмбеддинги для существующих строк, запустите [`search:import`](#importing-and-flushing).
 
 <a name="customizing-the-embedded-text"></a>
 #### Выбор текста для эмбеддинга

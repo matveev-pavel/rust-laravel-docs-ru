@@ -66,6 +66,8 @@
     - [Хеширование](hashing.md)
     - [Сброс пароля](passwords.md)
     - [Вход через сторонние сервисы](social-login.md)
+- ## AI
+    - [SDK для ИИ](ai.md)
 - ## Коммуникации
     - [Почта](mail.md)
     - [Уведомления](notifications.md)
