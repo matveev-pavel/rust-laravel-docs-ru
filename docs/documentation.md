@@ -38,6 +38,7 @@
     - [Feature Flags](feature-flags.md)
     - [Хранение файлов](filesystem.md)
     - [HTTP-клиент](http-client.md)
+    - [Локализация](localization.md)
     - [Разработка пакетов](packages.md)
     - [Процессы](processes.md)
     - [Queues](queues.md)

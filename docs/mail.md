@@ -190,6 +190,30 @@ pub struct OrderShipped {
 }
 ```
 
+Если одних заполнителей для темы письма недостаточно (например, нужно учесть условие или выбрать [форму слова по числу](localization.md#plurals)), определите метод и укажите его в `subject`:
+
+```rust
+use laravel::lang;
+
+#[derive(Mailable)]
+#[mail(subject = Self::subject)]
+pub struct CartReminder {
+    pub name: String,
+    pub items: u32,
+}
+
+impl CartReminder {
+    fn subject(&self) -> String {
+        lang::choice!(
+            self.items,
+            ":name, you left :count item in your cart",
+            ":name, you left :count items in your cart",
+            name = self.name,
+        )
+    }
+}
+```
+
 Если вместо сгенерированного текстового тела нужен отдельный текстовый шаблон, укажите `text` вместе с `view`. Чтобы отправить письмо только в текстовом формате, укажите лишь `text`:
 
 ```rust
