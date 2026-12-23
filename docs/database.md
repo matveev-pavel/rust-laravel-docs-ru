@@ -18,6 +18,7 @@
     - [Перечисления, UUID и IP-адреса](#enums-and-ip-addresses)
     - [Даты и метки времени](#dates-and-timestamps)
     - [Десятичные числа](#decimals)
+    - [Пользовательские типы базы данных](#custom-database-types)
     - [Потоковая обработка результатов](#scalars-streaming-and-multiple-results)
     - [Обработка ошибок](#metadata-errors-and-escaping)
 - [Транзакции](#transactions)
@@ -86,6 +87,12 @@ DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc
 
 ```ini
 DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal
+```
+
+Чтобы открыть файл через определённую [VFS SQLite](https://www.sqlite.org/vfs.html), укажите её имя в параметре `vfs`. Можно выбрать VFS, которая входит в SQLite, например `unix-dotfile`, или ту, которую приложение регистрирует до подключения:
+
+```ini
+DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc&vfs=unix-dotfile
 ```
 
 <a name="defining-more-connections"></a>
@@ -678,6 +685,93 @@ let total: Decimal = order.try_get("total")?;
 Тип `Decimal` поддерживает обычные арифметические операции (`+`, `-`, `*`, `/`), сравнения и helper для округления, например `.round(2)` и `.with_scale(2)`. Если операнды понадобятся позже, заимствуйте их, как в `&subtotal + &tax`.
 
 Типу `Decimal` соответствует `NUMERIC` в PostgreSQL, `DECIMAL` в MySQL и `NUMERIC` или текст в SQLite. Чтобы сохранить все цифры, создавайте десятичные значения из строк, а не из чисел с плавающей точкой. В SQLite нет собственного типа для точных десятичных чисел, а дробные значения `NUMERIC` хранятся как числа с плавающей точкой с точностью примерно до 15 значащих цифр. Если нужна более высокая точность, храните десятичные числа в текстовом столбце SQLite.
+
+<a name="custom-database-types"></a>
+### Пользовательские типы базы данных
+
+В базе данных могут быть типы столбцов, для которых Laravel не предоставляет соответствующих типов Rust. Такие типы встречаются, в частности, в расширениях PostgreSQL. Расширение PostgreSQL `ltree` хранит положение категории в дереве в виде пути, например `books.science`, и позволяет одним условием найти все категории ниже `books`. Чтобы использовать такой столбец в запросах и моделях, определите для него тип Rust.
+
+Сначала создайте столбец в миграции. Метод `raw_column` принимает тип столбца в том виде, в каком он записывается в SQL:
+
+```rust
+tx.query("CREATE EXTENSION IF NOT EXISTS ltree").statement().await?;
+
+tx.schema()
+    .create("categories", |table| {
+        table.id();
+        table.string("name");
+        table.raw_column("path", "ltree").unique();
+    })
+    .await?;
+```
+
+Затем определите тип Rust и реализуйте `db::Decode`, чтобы читать значения этого типа. Метод `row.raw` возвращает байты столбца в `bytes` и имя его типа в `type_name`. По имени можно проверить тип столбца и вернуть ошибку при несовпадении. PostgreSQL передаёт значения каждого типа в своём двоичном формате. Значение `ltree` начинается с номера версии (всегда `1`), за которым следует текст пути:
+
+```rust
+use laravel::db::{Decode, Row, Value};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct CategoryPath(pub String);
+
+impl Decode for CategoryPath {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
+        let column = row.raw(index)?;
+
+        match (column.type_name, column.bytes) {
+            ("ltree", [1, path @ ..]) => {
+                Ok(Self(std::str::from_utf8(path)?.to_owned()))
+            }
+            (name, _) => Err(laravel::Error::msg(format!(
+                "can't read `{name}` as a category path"
+            ))),
+        }
+    }
+}
+```
+
+Наконец, реализуйте преобразование своего типа в `db::Value`, чтобы сохранять значения этого типа и использовать их в условиях. PostgreSQL сам преобразует текст в тип столбца, поэтому возвращайте текстовое представление значения в том виде, в каком записали бы его в SQL:
+
+```rust
+impl From<&CategoryPath> for Value<'_> {
+    fn from(path: &CategoryPath) -> Self {
+        path.0.clone().into()
+    }
+}
+
+impl From<CategoryPath> for Value<'_> {
+    fn from(path: CategoryPath) -> Self {
+        path.0.into()
+    }
+}
+```
+
+Теперь `CategoryPath` можно использовать как тип поля [модели](models.md) или структуры с derive `db::FromRow`:
+
+```rust
+#[model]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub path: CategoryPath,
+}
+
+let science = CategoryPath("books.science".into());
+
+let category = Category::first_where(Category::path.eq(science)).await?;
+```
+
+Если столбец допускает NULL, реализуйте также `db::Nullable`, чтобы сохранять `Option<CategoryPath>`:
+
+```rust
+use laravel::db::Nullable;
+
+impl Nullable for CategoryPath {
+    fn null() -> Value<'static> {
+        Value::Text(None)
+    }
+}
+```
 
 <a name="scalars-streaming-and-multiple-results"></a>
 ### Потоковая обработка результатов

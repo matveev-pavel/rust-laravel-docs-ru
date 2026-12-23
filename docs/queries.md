@@ -20,6 +20,7 @@
 - [Соединение таблиц](#joins)
 - [Объединение результатов запросов](#unions)
 - [Выражения на SQL](#raw-expressions)
+    - [Захват выражений](#capturing-expressions)
 - [Вставка](#inserts)
     - [Вставка с обновлением](#upserts)
 - [Обновление](#updates)
@@ -748,6 +749,33 @@ let ranked = db::table("players")
 let views = 1000;
 
 let popular = db::table("posts").filter(db::raw!("views > {views}") & col("draft").eq(false));
+```
+
+<a name="capturing-expressions"></a>
+### Захват выражений
+
+Чтобы helper для функции или оператора конкретной СУБД можно было использовать повторно, не указывайте имена столбцов прямо в строке SQL. Это пригодится, например, при проверке пространственных отношений в PostGIS или при работе с оператором `ltree` в PostgreSQL. Помимо значений, привязанных как параметры, `db::raw!` может захватывать выражения запроса, например столбцы, условия, подзапросы и другие фрагменты SQL.
+
+Пусть helper принимает аргументы типа `impl db::IntoExpr`. Преобразуйте каждый аргумент с помощью `into_expr()` и подставьте его в `db::raw!`. Laravel автоматически заключает идентификаторы столбцов в кавычки, привязывает значения как параметры и обновляет псевдонимы таблиц. Это работает как с `col(...)`, так и с типизированным столбцом [модели](models.md):
+
+```rust
+use laravel::db::{self, Condition, IntoExpr, col};
+
+pub fn intersects(left: impl IntoExpr, right: impl IntoExpr) -> Condition {
+    let (left, right) = (left.into_expr(), right.into_expr());
+
+    db::raw!("st_intersects({left}, {right})").into()
+}
+
+let nearby = db::table("stores")
+    .filter(intersects(col("stores.location"), delivery_zone))
+    .get()
+    .await?;
+
+let nearby = Store::query()
+    .filter(intersects(Store::location, delivery_zone))
+    .get()
+    .await?;
 ```
 
 Если нужно динамически собрать строку SQL во время выполнения, убедитесь, что в ней нет недоверенных пользовательских данных, и оберните её в `AssertSqlSafe`. Laravel вставит строку как есть, без привязки параметров:

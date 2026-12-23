@@ -535,6 +535,31 @@ use laravel::storage;
 storage::delete("avatars/1.png").await?;
 ```
 
+Чтобы удалить несколько файлов сразу, передайте их пути в `delete_many`. На дисках S3 и Laravel Cloud каждый запрос удаляет до 1 000 файлов:
+
+```rust
+storage::delete_many([
+    "reports/january.csv", 
+    "reports/february.csv"
+]).await?;
+```
+
+Если часть файлов удалить не удаётся, Laravel всё равно удаляет остальные и возвращает ошибку `storage::DeleteFailed`. В ней для каждого оставшегося файла указаны путь и причина ошибки:
+
+```rust
+use laravel::storage::{self, DeleteFailed};
+
+if let Err(error) = storage::delete_many(&paths).await {
+    let Some(failed) = error.downcast_ref::<DeleteFailed>() else {
+        return Err(error);
+    };
+
+    for (path, reason) in failed.failures() {
+        tracing::warn!("{path} is still on the disk: {reason:#}");
+    }
+}
+```
+
 <a name="directories"></a>
 ## Каталоги
 

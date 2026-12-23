@@ -284,15 +284,34 @@ impl ImportUsers {
 
 Laravel автоматически освобождает блокировку, как только команда завершается, даже если она вернула ошибку. Если процесс принудительно остановят или прервут, прежде чем он успеет освободить блокировку, срок её действия автоматически истечёт через час.
 
-Чтобы изменить этот срок, определите метод `isolation_lock_expires_at` для структуры команды. Задайте срок больше ожидаемого времени выполнения команды. После его истечения может запуститься другой экземпляр команды:
+Для команды, которая запускается каждые несколько минут, час ожидания после сбоя — это долго. Чтобы изменить этот срок, добавьте `isolated_for` в атрибут `#[command]`. Задайте длительность больше ожидаемого времени выполнения команды, поскольку после истечения срока действия блокировки может запуститься другой экземпляр:
 
 ```rust
+use laravel::console::command;
+
+#[command("feeds:sync", isolated, isolated_for = 10.minutes())]
+async fn sync_feeds() {
+    // ...
+}
+```
+
+Если срок действия блокировки зависит от аргументов команды, вместо этого определите метод `isolated_for` для [структуры команды](#command-structs). Например, для полного импорта можно выделить больше времени, чем для инкрементального:
+
+```rust
+use laravel::console::clap;
 use laravel::time::{Span, ToSpan};
+
+#[derive(clap::Parser)]
+#[command(name = "users:import")]
+struct ImportUsers {
+    #[arg(long)]
+    full: bool,
+}
 
 #[laravel::console::command(isolated)]
 impl ImportUsers {
-    fn isolation_lock_expires_at(&self) -> Span {
-        15.minutes()
+    fn isolated_for(&self) -> Span {
+        if self.full { 2.hours() } else { 15.minutes() }
     }
 
     async fn handle(self) {

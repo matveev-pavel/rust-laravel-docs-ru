@@ -143,7 +143,7 @@ tx.schema().drop_if_exists("drafts").await?;
 | `enumeration(name, ["draft", "published"])` | Текстовое значение из заданного списка |
 | `set(name, values)` | Тип `set` в MySQL и MariaDB |
 | `json`, `jsonb` | Документ JSON. Только PostgreSQL выделяет `jsonb` в отдельный тип |
-| `date`, `time`, `time_tz` | Календарная дата или время суток. Только PostgreSQL хранит часовой пояс для `time_tz` |
+| `date`, `time`, `time_tz` | Календарная дата или время суток. Только PostgreSQL хранит часовой пояс для `time_tz`. При чтении Laravel переводит это время в UTC |
 | `date_time` | Дата и время без привязки к часовому поясу. Например, встреча в 9:00 по местному времени там, где она проходит |
 | `timestamp` | Момент времени, который Laravel записывает в UTC. В PostgreSQL используется `timestamp`, а в MySQL, MariaDB и SQLite — `datetime` |
 | `timestamps()` | Метки времени `created_at` и `updated_at`, допускающие NULL |
@@ -158,6 +158,7 @@ tx.schema().drop_if_exists("drafts").await?;
 | `vector(name, dimensions)` | Эмбеддинг фиксированной длины для [векторных столбцов](#vector-columns) |
 | `morphs`, `uuid_morphs`, `ulid_morphs` и их варианты с `nullable_` | Столбцы `{name}_type` и `{name}_id` с общим индексом |
 | `remember_token()` | Столбец `remember_token` длиной 100 символов, допускающий NULL |
+| `raw_column(name, "ltree")` | Любой другой тип, который поддерживает ваша СУБД. Укажите его в синтаксисе SQL. Чтобы прочитать значение из столбца, [определите для него тип Rust](database.md#custom-database-types) |
 
 При чтении значения каждого столбца преобразуются в один и тот же тип Rust во всех поддерживаемых СУБД. Это верно и для сопоставления с [моделью](models.md), и для сопоставления со структурой [`db::FromRow`](database.md#mapping-rows-to-structs).
 

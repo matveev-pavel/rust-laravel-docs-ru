@@ -858,12 +858,48 @@ pub async fn ag_ui_chat(message: String) -> Stream<String> {
 }
 ```
 
-Если браузер отключается посреди передачи, Laravel освобождает приёмник потока и сразу отменяет запрос к провайдеру, чтобы вы не платили за неиспользованные token.
+Некоторые клиенты AG-UI, например [TanStack AI](https://tanstack.com/ai), сами выбирают значения `threadId` и `runId`, отправляют их с каждым запросом и ожидают получить те же значения в ответе. По умолчанию Laravel передаёт идентификатор [диалога](#conversations) в `threadId` и создаёт новый `runId` для каждого запроса на генерацию. Чтобы Laravel вернул идентификаторы клиента, передайте их в `thread_id` и `run_id`:
+
+```rust
+#[laravel::input]
+#[serde(rename_all = "camelCase")]
+#[validate(authenticated)]
+pub struct ChatInput {
+    pub message: String,
+    pub thread_id: String,
+    pub run_id: String,
+}
+
+pub async fn chat(Valid(input): Valid<ChatInput>) -> Stream<String> {
+    ai::agent("You are a helpful assistant.")
+        .prompt(input.message)
+        .stream()
+        .ag_ui()
+        .thread_id(input.thread_id)
+        .run_id(input.run_id)
+}
+```
+
+Если браузер отключается посреди передачи, Laravel уничтожает приёмник потока и сразу отменяет запрос к провайдеру, чтобы вы не платили за неиспользованные token.
+
+Чтобы записать, чем завершилась передача ответа, добавьте callback `on_finish`, который получает итоговый `Response<T>`, и `on_error`, который получает ошибку при сбое потока, например при перегрузке провайдера во время передачи. Если браузер отключается до завершения потока, Laravel вместо них вызывает `on_abort`:
+
+```rust
+use laravel::ai::{self, Stream};
+
+pub async fn chat(message: String) -> Stream {
+    ai::prompt(message)
+        .stream()
+        .on_finish(async |response| record_usage(response.usage).await)
+        .on_error(async |error| record_failure(&error).await)
+        .on_abort(|| tracing::info!("client disconnected mid-stream"))
+}
+```
 
 <a name="consuming-streams-in-rust"></a>
 ### Чтение потоков в Rust
 
-Тип `Stream<T>` реализует `futures_util::Stream<Item = laravel::Result<Event<T>>>`. В Rust можно перебрать события, добавить callback `on_finish` или `on_abort` либо вызвать `.finish().await`, чтобы получить итоговый `Response<T>`:
+Тип `Stream<T>` реализует `futures_util::Stream<Item = laravel::Result<Event<T>>>`. В Rust можно перебрать события, добавить callback `on_finish`, `on_error` или `on_abort` либо вызвать `.finish().await`, чтобы получить итоговый `Response<T>`:
 
 ```rust
 use futures_util::StreamExt;

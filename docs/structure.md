@@ -35,6 +35,7 @@
 | `database/seeders/` | [Seeder](seeding.md) для заполнения базы начальными или тестовыми данными. |
 | `src/` | [Код приложения на Rust](#the-src-directory). |
 | `resources/` | [Исходники фронтенда](#the-resources-directory), в том числе компоненты страниц, представления и стили. |
+| `lang/` | [Переводы](localization.md). В новых приложениях этого каталога нет. Создайте его при добавлении языка. |
 | `public/` | Общедоступные статические ассеты, в том числе `favicon.ico` и готовая сборка Vite в `public/build/`. |
 | `storage/` | [Файлы, которые записывает приложение](#the-storage-directory), например загруженные файлы и файлы log. |
 | `bootstrap/ssr/` | Сборка для [серверного рендеринга](inertia.md#server-side-rendering), которую создаёт команда `npm run build:ssr`. |

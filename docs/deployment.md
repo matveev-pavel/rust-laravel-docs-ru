@@ -39,6 +39,7 @@ Cargo записывает исполняемый файл в каталог `ta
 
 - `public/` содержит ассеты, которые команда `npm run build` записывает в `public/build/`
 - `resources/views/` содержит ваши [представления](views.md) и корневое представление, в котором рендерится каждая страница
+- `lang/` содержит [переводы](localization.md), если приложение локализовано
 - `storage/` — каталог, в который приложение записывает, например, загруженные файлы и файлы log
 - `bootstrap/ssr/` нужен, если вы используете серверный рендеринг
 
@@ -196,6 +197,8 @@ npm ci && npm run build
 # Deploy commands
 example-app migrate --force
 ```
+
+Вместо `example-app` подставьте значение поля `name` из `Cargo.toml`: Cargo даёт исполняемому файлу имя пакета. Cloud копирует исполняемый файл в `/var/www/bin` и добавляет этот каталог в `PATH`, поэтому полный путь указывать не нужно. Например, команду `example-app migrate:status` можно выполнить на [вкладке **Commands**](https://laravel.com/cloud/docs/environments#commands) вашего окружения.
 
 Cloud запускает ваш исполняемый файл, чтобы приложение принимало запросы. Для job в queue включите feature `sqs` и задайте `QUEUE_CONNECTION=cloud`, чтобы использовать [управляемые queue](queues.md#laravel-cloud) в Cloud. Для [broadcasting](broadcasting.md) используйте в production управляемый Reverb в Cloud вместо локального сервера [`reverb:start`](websockets.md).
 
