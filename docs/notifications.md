@@ -209,7 +209,7 @@ notification::to(&user)
 
 Метод `queue` отправляет по одному job на каждую пару «получатель — канал», как при постановке в queue [писем](mail.md#queueing-mail) и [SMS](sms.md#queueing-messages). Для трёх пользователей и двух каналов получится шесть job. Если отправить SMS не удалось, worker повторит отправку только этого сообщения. Письмо он повторно не отправит.
 
-Если не задать `on_connection` и `on_queue`, job для писем используют `MAIL_QUEUE_CONNECTION` и `MAIL_QUEUE`, job для SMS — `SMS_QUEUE_CONNECTION` и `SMS_QUEUE`, а job для Slack и каналов из пакетов — соединение и queue по умолчанию.
+Если не задать `on_connection` и `on_queue`, job для писем используют `MAIL_QUEUE_CONNECTION` и `MAIL_QUEUE`, job для SMS — `SMS_QUEUE_CONNECTION` и `SMS_QUEUE`, а job для Slack и каналов из пакетов — соединение и queue по умолчанию. Job для писем также учитывают настройки [`MAIL_TRIES` и `MAIL_BACKOFF`](mail.md#queueing-mail).
 
 Если поставить уведомление в queue внутри [транзакции базы данных](database.md#transactions), Laravel отправит job в queue только после commit транзакции. При откате транзакции Laravel отбросит эти уведомления, и пользователи не получат сообщений о несохранённых изменениях.
 

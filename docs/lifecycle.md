@@ -70,7 +70,7 @@ Laravel собирает приложение в одном и том же по�
 
 Для найденного маршрута Laravel сначала запускает middleware, затем вызывает обработчик:
 
-1. **Группа middleware файла маршрутов.** Для маршрутов из `src/routes/web.rs` Laravel запускает middleware из [группы middleware](middleware.md#laravels-default-middleware) `web`. Они расшифровывают cookie, запускают сессию и проверяют CSRF token. Приложение также добавляет в группу `web` middleware `HandleInertiaRequests`, который передаёт общие данные страницам Inertia. Для маршрутов из `src/routes/api.rs` используется другая группа middleware, `api`. Она остаётся пустой, пока вы не добавите в неё middleware, поэтому у маршрутов API нет ни сессии, ни cookie.
+1. **Группа middleware файла маршрутов.** Для маршрутов из `src/routes/web.rs` Laravel запускает middleware из [группы middleware](middleware.md#laravels-default-middleware) `web`. Они расшифровывают cookie, запускают сессию и проверяют CSRF token. Приложение также добавляет в группу `web` middleware `HandleInertiaRequests`, который передаёт общие данные страницам Inertia. Для маршрутов из `src/routes/api.rs` используется другая группа middleware, `api`.
 2. **Собственные middleware маршрута.** Это [middleware, которые вы назначаете](middleware.md#assigning-middleware-to-routes) самому маршруту или группе маршрутов, в которую он входит. Пример такого middleware — `Authenticate`.
 3. **Обработчик.** Он выполняет логику приложения и возвращает ответ.
 

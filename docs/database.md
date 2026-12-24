@@ -15,7 +15,9 @@
     - [Преобразование строк в структуры](#mapping-rows-to-structs)
     - [Возврат ID после вставки и получение строк целиком](#typed-and-bulk-returning-writes)
     - [Столбцы JSON](#json-collections-and-identifiers)
-    - [Перечисления, UUID и IP-адреса](#enums-and-ip-addresses)
+    - [UUID и ULID](#uuids-and-ulids)
+    - [Перечисления](#enums)
+    - [IP-адреса](#ip-addresses)
     - [Даты и метки времени](#dates-and-timestamps)
     - [Десятичные числа](#decimals)
     - [Пользовательские типы базы данных](#custom-database-types)
@@ -555,10 +557,27 @@ let preferences: Preferences = row.try_get("preferences")?;
 
 Коллекция типа `Vec` или другого типа, захваченная как `{roles}`, привязывается как одно значение JSON. Конструкция `{...roles}` разворачивает коллекцию так, что на каждый элемент приходится отдельный параметр. PostgreSQL и MySQL хранят JSON в столбцах встроенного типа JSON, а SQLite — как текст.
 
-<a name="enums-and-ip-addresses"></a>
-### Перечисления, UUID и IP-адреса
+<a name="uuids-and-ulids"></a>
+### UUID и ULID
 
-Чтобы хранить в виде текста перечисление, у вариантов которого нет полей, добавьте derive `Enum`, который импортируется из [прелюдии](prelude.md). Этот макрос использует те же имена вариантов, что и Serde, поэтому сохраняемые значения определяют атрибуты `#[serde(rename_all)]` и `#[serde(rename)]`:
+Для UUID и ULID используйте `laravel::str::Uuid` и `laravel::str::Ulid`. В PostgreSQL `Uuid` привязывается как значение встроенного типа UUID, а в других базах данных — как текст. `Ulid` всегда привязывается как текст:
+
+```rust
+use laravel::db;
+use laravel::str::{self, Ulid, Uuid};
+
+let id: Uuid = str::uuid();
+let trace_id: Ulid = str::ulid();
+
+db::query!("INSERT INTO logins (id, trace_id) VALUES ({id}, {trace_id})")
+    .insert()
+    .await?;
+```
+
+<a name="enums"></a>
+### Перечисления
+
+Чтобы хранить перечисление без полей в виде текста, укажите в derive `Enum`, который импортируется из [прелюдии](prelude.md). Этот derive использует те же имена вариантов, что и Serde, поэтому сохраняемые строки определяются атрибутами `#[serde(rename_all)]` и `#[serde(rename)]`:
 
 ```rust
 use laravel::db;
@@ -580,7 +599,7 @@ db::query!("UPDATE posts SET status = {status} WHERE id = {id}")
     .await?;
 ```
 
-В этом примере сохраняется `pending_review`. Если прочитанная строка не соответствует ни одному варианту, возвращается ошибка. Если варианты перечисления содержат данные, используйте вместо этого derive `db::Json` и храните значения перечисления в столбце JSON (`table.json("payment_method")` или `table.jsonb("payment_method")`):
+В этом примере сохраняется строка `pending_review`. Если прочитанная строка не соответствует ни одному варианту, возникнет ошибка. Если варианты перечисления содержат данные, укажите в derive `db::Json` и храните значения в столбце JSON (`table.json("payment_method")` или `table.jsonb("payment_method")`):
 
 ```rust
 use laravel::db;
@@ -600,23 +619,21 @@ db::query!("UPDATE orders SET payment_method = {method} WHERE id = {id}")
     .await?;
 ```
 
-Для UUID и ULID используйте `laravel::str::Uuid` и `laravel::str::Ulid`. Значение `Uuid` привязывается в PostgreSQL как UUID, а в других базах данных — как текст. Значение `Ulid` всегда привязывается как текст. Значение `IpAddr` тоже привязывается как текст, поэтому храните его в текстовом столбце, как это делает построитель схемы для столбца `ip_address`:
+<a name="ip-addresses"></a>
+### IP-адреса
+
+Используйте `std::net::IpAddr` (или `Ipv4Addr` и `Ipv6Addr`), чтобы читать и записывать значения столбцов `ip_address`. Это работает и со встроенным типом PostgreSQL `inet`, и при хранении адресов в виде текста:
 
 ```rust
 use std::net::IpAddr;
 
 use laravel::db;
-use laravel::str::{self, Ulid, Uuid};
 
-let id: Uuid = str::uuid();
-let trace_id: Ulid = str::ulid();
 let ip_address: IpAddr = "203.0.113.7".parse()?;
 
-db::query!(
-    "INSERT INTO logins (id, trace_id, ip_address) VALUES ({id}, {trace_id}, {ip_address})"
-)
-.insert()
-.await?;
+db::query!("INSERT INTO logins (ip_address) VALUES ({ip_address})")
+    .insert()
+    .await?;
 ```
 
 <a name="dates-and-timestamps"></a>

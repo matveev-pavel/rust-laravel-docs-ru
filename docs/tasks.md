@@ -4,6 +4,7 @@
 - [Параллельное выполнение операций](#concurrent-operations)
     - [Ограничение конкурентности](#limiting-concurrency)
 - [Ограничения по времени и паузы](#time-limits-and-pauses)
+    - [Тестирование пауз](#testing-pauses)
 - [Фоновая работа](#managed-background-work)
 - [Запущенные задачи](#spawned-tasks)
 - [Блокирующие операции](#blocking-work)
@@ -134,6 +135,40 @@ use laravel::task;
 
 task::sleep(500.milliseconds()).await;
 ```
+
+<a name="testing-pauses"></a>
+### Тестирование пауз
+
+Пауза, которая в production помогает соблюдать ограничение частоты запросов, только замедляет тесты. Допустим, `import_products` получает три страницы товаров из API поставщика и после каждой страницы ждёт одну секунду. Вызовите `task::fake_sleep()` перед запуском импорта, и каждый вызов `task::sleep` в приложении завершится сразу. Fake записывает длительность каждой паузы, поэтому в тесте по-прежнему можно проверить, что импорт выдерживает интервалы между запросами:
+
+```rust
+use app::services::suppliers::import_products;
+use laravel::http::client;
+use laravel::task;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn imports_pace_their_requests(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let sleeps = task::fake_sleep();
+
+    import_products().await?;
+
+    assert_eq!(sleeps.slept(), [1.seconds(), 1.seconds(), 1.seconds()]);
+
+    Ok(())
+}
+```
+
+Сохраните fake в переменной. При его уничтожении паузы снова будут занимать реальное время.
+
+Когда включён fake, паузы не влияют на часы приложения. Если код делает паузу, а затем считывает текущее время через [`laravel::now()`](time.md#the-current-time), например в цикле, который проверяет статус платежа до истечения заданного срока, добавьте вызов `and_travel`. Тогда при каждой паузе часы будут переводиться вперёд на её длительность:
+
+```rust
+let sleeps = task::fake_sleep().and_travel();
+```
+
+Как и при [переводе времени](testing.md#time-travel), между паузами часы будут стоять, пока вы не вызовете `app.travel_back()`.
 
 <a name="managed-background-work"></a>
 ## Фоновая работа

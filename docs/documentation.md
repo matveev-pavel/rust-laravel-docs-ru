@@ -61,6 +61,7 @@
     - [Поиск](search.md)
 - ## Безопасность
     - [Аутентификация](authentication.md)
+    - [Аутентификация в API](api-authentication.md)
     - [Авторизация](authorization.md)
     - [Подтверждение адреса электронной почты](verification.md)
     - [Шифрование](encryption.md)

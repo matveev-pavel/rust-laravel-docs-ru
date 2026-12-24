@@ -43,6 +43,7 @@
 | `MAIL_MAILER` | Mailer по умолчанию | `log` |
 | `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Отправитель для писем, в которых он не указан | Адрес `hello@example.com`, имя из `APP_NAME` |
 | `MAIL_QUEUE_CONNECTION`, `MAIL_QUEUE` | Куда попадают [письма при постановке в queue](#queueing-mail) | Соединение для queue и сама queue, заданные по умолчанию |
+| `MAIL_TRIES`, `MAIL_BACKOFF` | Сколько раз worker пытается отправить каждое [письмо в queue](#queueing-mail) и сколько секунд ждёт между попытками. Интервалы указываются через запятую | `3` и `10,60` |
 | `MAIL_LOGO_URL` | Изображение в [шапке письма](#mail-views) | Изображения нет, поэтому в шапке показывается `APP_NAME` |
 
 <a name="mailers"></a>
@@ -564,6 +565,23 @@ mail::to(&order.user)
     .delay(10.minutes())
     .on_connection("redis")
     .on_queue("mail")
+    .await?;
+```
+
+Worker делает три попытки отправить каждое письмо из queue. Перед второй попыткой он ждёт 10 секунд, перед третьей — минуту. Если почтовый провайдер не восстановит работу за это время, job для письма [завершится ошибкой](queues.md#failed-jobs), и клиент не получит письмо. Чтобы worker продолжал попытки дольше, задайте `MAIL_TRIES` и `MAIL_BACKOFF` в `.env`. Эти переменные действуют для всех писем в queue, включая письма для сброса пароля и подтверждения адреса, которые отправляет Laravel:
+
+```ini
+MAIL_TRIES=8
+MAIL_BACKOFF=10,60,600
+```
+
+С этими настройками worker ждёт 10 секунд перед второй попыткой, минуту перед третьей и по 10 минут перед каждой оставшейся. Чтобы задать другие значения для отдельного письма, вызовите `tries` и `backoff` при постановке письма в queue:
+
+```rust
+mail::to(&order.user)
+    .queue(OrderShipped::new(order)?)
+    .tries(5)
+    .backoff([30.seconds(), 5.minutes()])
     .await?;
 ```
 

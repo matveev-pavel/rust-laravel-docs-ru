@@ -230,7 +230,7 @@ XAI_API_KEY=your-api-key
 ```ini
 AI_CLASSIFICATION_PROVIDER=typesafe
 TYPESAFE_API_KEY=your-api-key
-TYPESAFE_CLASSIFICATION_MODEL=jev-1.14
+TYPESAFE_CLASSIFICATION_MODEL=jev-1.14.0
 ```
 
 Через `TYPESAFE_URL` можно задать свой базовый URL. TypeSafe поддерживает только классификацию, без генерации текста и векторных представлений.
@@ -302,7 +302,7 @@ OLLAMA_EMBEDDING_MODEL=nomic-embed-text
 | Провайдер | Модель |
 | --- | --- |
 | Laravel Cloud | `cloudflare/clef-2` |
-| TypeSafe | `jev-1.14` |
+| TypeSafe | `jev-1.14.0` |
 | Gemini | `gemini-decision-2` |
 
 </div>
@@ -2644,7 +2644,7 @@ while let Some(chunk) = stream.next().await {
 
 Если приложению нужно быстро направлять обращения по нужному маршруту, отфильтровывать спам, модерировать содержимое или распределять обращения по приоритету, запрос к чат-модели с последующим разбором текста замедляет обработку и повышает риск ошибок. Модели классификации оценивают текст, структурированный JSON или изображения по типизированным вопросам и сразу возвращают калиброванные вероятности.
 
-По умолчанию Laravel направляет запросы классификации через `laravel-cloud` (`cloudflare/clef-2`). Также поддерживаются TypeSafe (`jev-1.14`) и Google Gemini (`gemini-decision-2`).
+По умолчанию Laravel направляет запросы классификации через `laravel-cloud` (`cloudflare/clef-2`). Также поддерживаются TypeSafe (`jev-1.14.0`) и Google Gemini (`gemini-decision-2`).
 
 <a name="yes-no-decisions"></a>
 ### Решения «да» или «нет»

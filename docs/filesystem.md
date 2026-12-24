@@ -182,6 +182,63 @@ filesystems.add_disk(
 
 Лимит `timeout` применяется отдельно к каждой попытке выполнить запрос (по истечении тайм-аута AWS SDK автоматически повторяет запрос). В этот лимит входит время загрузки содержимого файла, поэтому задайте значение, которого хватит для загрузки самых больших файлов.
 
+<a name="s3-encryption-and-storage-class"></a>
+#### Шифрование и класс хранения
+
+Если политика бакета запрещает загрузку без указания шифрования на стороне сервера, любая запись через диск S3 с настройками по умолчанию завершится ошибкой `AccessDenied`. Чтобы запрашивать шифрование каждого файла при записи на диск, добавьте `server_side_encryption` в цепочку вызовов при настройке `S3Disk`. Можно также выбрать ключ KMS для шифрования и более дешёвый класс хранения для файлов, которые вы редко читаете:
+
+```rust
+use laravel::config::filesystems::S3Disk;
+
+filesystems.add_disk(
+    "uploads",
+    S3Disk::new("acme-uploads", "eu-west-1")
+        .server_side_encryption("aws:kms")
+        .kms_key_id("alias/uploads")
+        .bucket_key_enabled()
+        .storage_class("STANDARD_IA"),
+);
+```
+
+Если вы хотите использовать ключи под управлением S3, передайте `AES256` в `server_side_encryption` и пропустите вызовы `kms_key_id` и `bucket_key_enabled`. Метод `bucket_key_enabled` включает S3 Bucket Key. Это сокращает число запросов к KMS и снижает расходы на него.
+
+Диск применяет эти настройки при записи и копировании файлов, а также при создании [временных URL для загрузки](#temporary-urls). Для таких URL параметры входят в `upload.headers`, поэтому S3 отклонит загрузку без этих заголовков.
+
+<a name="s3-client"></a>
+#### Работа с клиентом S3
+
+В S3 есть операции, для которых у диска нет методов. Например, можно изменить заголовок `Cache-Control` у уже загруженного файла. Для таких запросов вызовите `s3_bucket`. Метод вернёт клиент AWS SDK, которым пользуется диск, и имя бакета. Метод `key` преобразует путь на диске в ключ объекта, добавляя префикс диска. Импортируйте типы SDK из `laravel::storage::aws_sdk_s3`, чтобы ваш код всегда соответствовал версии SDK, которую использует Laravel:
+
+```rust
+use laravel::storage;
+use laravel::storage::aws_sdk_s3::types::{
+    MetadataDirective, ServerSideEncryption, StorageClass,
+};
+
+let uploads = storage::disk("uploads")?.s3_bucket().await?;
+
+let key = uploads.key("photos/hero.jpg")?;
+
+uploads
+    .client
+    .copy_object()
+    .bucket(&uploads.bucket)
+    .key(&key)
+    .copy_source(format!("{}/{key}", uploads.bucket))
+    .metadata_directive(MetadataDirective::Replace)
+    .cache_control("max-age=31536000")
+    .content_type("image/jpeg")
+    .server_side_encryption(ServerSideEncryption::AwsKms)
+    .ssekms_key_id("alias/uploads")
+    .storage_class(StorageClass::StandardIa)
+    .send()
+    .await?;
+```
+
+Клиент отправляет запрос ровно в том виде, в каком вы его составили, без настроек шифрования и класса хранения диска. В примере эти параметры задаются заново вместе с типом содержимого, потому что S3 не сохраняет их при замене метаданных файла. S3 также требует URL-кодирования значения `copy_source`, поэтому закодируйте ключ, если в путях есть пробелы или другие специальные символы.
+
+Метод `s3_bucket` возвращает ошибку для дисков, которые не используют S3, в том числе для диска, созданного через [fake](#testing) в тестах.
+
 <a name="read-through-disks"></a>
 ### Диски с резервным чтением
 

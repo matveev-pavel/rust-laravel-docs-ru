@@ -153,7 +153,8 @@ tx.schema().drop_if_exists("drafts").await?;
 | `binary` | Двоичные данные |
 | `uuid`, `ulid` | UUID или ULID |
 | `foreign_id`, `foreign_uuid`, `foreign_ulid` | Ключ другой таблицы, для которого можно задать [внешний ключ](#foreign-keys) |
-| `ip_address`, `mac_address` | Сетевой адрес, который хранится как текст |
+| `ip_address` | Адрес IPv4 или IPv6. В PostgreSQL хранится как `inet`, а в остальных СУБД — как текст |
+| `mac_address` | MAC-адрес, который хранится как текст |
 | `geometry`, `geography` | Пространственное значение. Для PostgreSQL требуется расширение PostGIS |
 | `vector(name, dimensions)` | Эмбеддинг фиксированной длины для [векторных столбцов](#vector-columns) |
 | `morphs`, `uuid_morphs`, `ulid_morphs` и их варианты с `nullable_` | Столбцы `{name}_type` и `{name}_id` с общим индексом |

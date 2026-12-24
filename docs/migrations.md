@@ -81,6 +81,7 @@ laravel::cache::tables!();
 
 | Макрос | Какие таблицы создаёт |
 | --- | --- |
+| `laravel::auth::tokens_table!()` | Таблицу [персональных token доступа](api-authentication.md#the-tokens-table) |
 | `laravel::cache::tables!()` | Таблицы `cache` и `cache_locks` [хранилища cache](cache.md#the-database-store) |
 | `laravel::feature::table!()` | Таблицу `features` [хранилища feature flag](feature-flags.md#the-features-table) |
 | `laravel::queue::tables!()` | Таблицы `jobs`, `failed_jobs`, `job_batches` и `job_batch_jobs` для [queue](queues.md#the-jobs-table) |
