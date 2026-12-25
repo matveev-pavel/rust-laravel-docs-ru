@@ -170,6 +170,44 @@ ANTHROPIC_MODEL=claude-sonnet-5-5
 
 Переопределите модели отдельных уровней через `ANTHROPIC_CHEAPEST_MODEL` и `ANTHROPIC_SMARTEST_MODEL` или укажите свой endpoint через `ANTHROPIC_BASE_URL`.
 
+<a name="anthropic-beta-headers"></a>
+#### Заголовки для бета-функций
+
+Anthropic сначала выпускает некоторые функции в бета-версии. Они включаются через HTTP-заголовок `anthropic-beta`. Чтобы отправлять заголовок для бета-функций или любой другой пользовательский заголовок в запросах к Anthropic, настройте провайдера `anthropic` в `src/app.rs`:
+
+```rust
+use laravel::config::ai::{Ai, Anthropic};
+
+.with_config(|config, env| {
+    let mut ai = Ai::from_env(env);
+
+    ai.add_provider(
+        "anthropic",
+        Anthropic::from_env(env)
+            .header("anthropic-beta", "server-side-fallback-2026-07-01"),
+    );
+
+    config.set(ai);
+})
+```
+
+Чтобы включить несколько бета-функций сразу, перечислите их имена в одном заголовке через запятую. Если заголовок нужен только для отдельных запросов, зарегистрируйте конфигурацию под отдельным именем провайдера и выбирайте её через `.provider(...)`.
+
+Если для бета-функции также нужно передать отдельное поле в теле запроса, задайте его для `anthropic` через `provider_options`:
+
+```rust
+use laravel::ai::{self, ProviderOptions};
+use serde_json::json;
+
+let options = ProviderOptions::new()
+    .set("anthropic", "fallbacks", json!("default"));
+
+let response = ai::prompt("What drives the vacancy loss in this deal?")
+    .provider("anthropic")
+    .provider_options(options)
+    .await?;
+```
+
 <a name="openai"></a>
 ### OpenAI
 
@@ -642,14 +680,16 @@ use laravel::ai::{self, Agent};
 pub struct TicketSummarizer;
 ```
 
-Если агенту нужны состояние для отдельного вызова, динамические инструкции или собственные hook для цикла, реализуйте для структуры trait `Agent` и поместите `#[ai::agent]` на блок `impl`:
+Если агенту нужно состояние для отдельного вызова, динамические инструкции или собственные hook для цикла, реализуйте для структуры trait `Agent` и поместите `#[ai::agent]` на блок `impl`:
 
 ```rust
 use laravel::ai::{self, Agent};
 use laravel::prelude::*;
 
+use crate::models::User;
+
 pub struct BillingAgent {
-    pub account_id: i64,
+    pub user: User,
 }
 
 #[ai::agent(
@@ -660,7 +700,7 @@ pub struct BillingAgent {
 )]
 impl Agent for BillingAgent {
     fn instructions(&self) -> String {
-        format!("You assist account #{} with invoices and refunds.", self.account_id)
+        format!("You help {} with invoices and refunds.", self.user.name)
     }
 }
 ```
@@ -689,7 +729,7 @@ use laravel::ai::Agent;
 
 use crate::ai::agents::BillingAgent;
 
-let response = BillingAgent { account_id: 42 }
+let response = BillingAgent { user }
     .prompt("Why was my invoice higher this month?")
     .model("claude-opus-5-5")
     .max_steps(5)
@@ -703,7 +743,7 @@ use laravel::ai::{Agent, Attachment};
 
 use crate::ai::agents::BillingAgent;
 
-let response = BillingAgent { account_id: 42 }
+let response = BillingAgent { user }
     .prompt("Review the line items on this invoice.")
     .attach(Attachment::from_storage("invoices/2026-04.pdf"))
     .await?;
@@ -714,7 +754,7 @@ let response = BillingAgent { account_id: 42 }
 В `Response<T>` хранятся разобранный `output` (`String` для агентов, возвращающих простой текст, или ваш тип [структурированного вывода](#structured-output)), исходный `text` последнего шага, рассуждения модели `reasoning`, ссылки на источники `citations`, собранные инструментами поиска в интернете, а также `provider` и `model`, которые дали ответ:
 
 ```rust
-let response = BillingAgent { account_id: 42 }
+let response = BillingAgent { user }
     .prompt("Why was my invoice higher this month?")
     .await?;
 
@@ -753,6 +793,19 @@ tracing::info!(
 let cached = response.usage.cache_read_input_tokens.unwrap_or(0);
 let uncached = response.usage.uncached_input_tokens();
 ```
+
+Некоторые провайдеры также сообщают сведения, которые влияют на стоимость запроса и не сводятся к подсчёту token. Например, Anthropic сообщает `speed` и число обращений к веб-поиску. В `raw_usage` каждого шага хранится объект `usage` провайдера в виде `serde_json::Value`, поэтому можно прочитать любое переданное провайдером поле:
+
+```rust
+for step in &response.steps {
+    let speed = step.raw_usage["speed"].as_str();
+    let searches = step.raw_usage["server_tool_use"]["web_search_requests"].as_u64();
+
+    tracing::info!(step = step.number, speed, searches, "Step finished");
+}
+```
+
+Набор ключей в `raw_usage` зависит от провайдера. Если провайдер не передал ключ, обращение к нему даёт `null`, поэтому `as_str` и `as_u64` возвращают `None`.
 
 В `response.steps` хранятся по порядку все завершённые шаги модели. Поле `response.stopped_by` показывает, почему завершился цикл, например `StoppedBy::Model`, `StoppedBy::MaxSteps` или `StoppedBy::Approval`.
 
@@ -1664,35 +1717,46 @@ async fn delete_file(path: String) -> laravel::Result<String> {
 }
 ```
 
-Если запрашивать подтверждение каждый раз слишком строго, передайте предикат через `approve = predicate`. Он проверит предложенные аргументы и определит, нужно ли подтверждение. Предикат получает параметры по разделяемым ссылкам (`&u64`, `&String`), поэтому при проверке аргументы не клонируются. Если предикат вернёт `None`, инструмент выполнится сразу. Если он вернёт `Some(Approval::required(..))`, цикл приостановится, а проверяющий увидит причину:
+Если требовать подтверждение для каждого вызова — слишком строгое правило, передайте предикат через `approve = predicate`. Он проверит предложенные аргументы и определит, нужно ли подтверждение. Предикат получает параметры по разделяемым ссылкам (`&u64`, `&String`), поэтому при проверке аргументы не клонируются. Если предикат вернёт `None`, инструмент выполнится сразу. Если он вернёт `Some(Approval::required(..))`, цикл приостановится, а проверяющий увидит причину:
 
 ```rust
 use laravel::ai::{self, Approval};
+use laravel::prelude::*;
+
+use crate::models::Order;
+use crate::policies::order::OrderPolicy;
 
 /// Issue a refund for an order.
-#[ai::tool(approve = requires_manager_approval)]
+#[ai::tool(approve = requires_confirmation)]
 async fn issue_refund(
     agent: &BillingAgent,
     order_id: u64,
     amount: u64,
 ) -> laravel::Result<String> {
+    let order = Order::find_or_fail(order_id).await?;
+
+    agent.user.authorize(OrderPolicy::refund, &order).await?;
+
     // Process the refund...
+
     Ok(format!("Refunded {amount} cents on order #{order_id}."))
 }
 
-fn requires_manager_approval(
+fn requires_confirmation(
     _agent: &BillingAgent,
     order_id: &u64,
     amount: &u64,
 ) -> Option<Approval> {
     (*amount > 5_000).then(|| {
         Approval::required(format!(
-            "Refund of ${:.2} on order #{order_id} exceeds the $50 limit.",
+            "Refund ${:.2} on order #{order_id}?",
             *amount as f64 / 100.0
         ))
     })
 }
 ```
+
+Подтверждение вызова инструмента не проверяет права пользователя на выполнение действия. Проверяйте эти права в самом инструменте, как в обработчике маршрута. В этом примере метод `refund` у `OrderPolicy` определяет, может ли пользователь вернуть платёж по заказу. Подробнее о написании policy читайте в [руководстве по авторизации](authorization.md#writing-policies).
 
 Настройку подтверждения для отдельного агента можно переопределить в `fn tools(&self)` через `.without_approval()` или `.require_approval(...)`:
 
@@ -1710,7 +1774,7 @@ fn tools(&self) -> Tools<Self> {
 Если вызван инструмент, который требует подтверждения, `prompt().await` штатно приостанавливается без выполнения инструмента. Проверка `response.is_awaiting_approval()` возвращает `true`, а в `response.pending_approvals` появляется список ожидающих подтверждения вызовов. Каждый `PendingApproval` содержит идентификатор вызова `id`, имя инструмента `tool`, предложенные аргументы `arguments` и необязательную причину `reason`:
 
 ```rust
-let response = BillingAgent { account_id: user.account_id }
+let response = BillingAgent { user: user.clone() }
     .for_user(&user)
     .prompt("Refund $120 on order #99.")
     .await?;
@@ -1731,7 +1795,7 @@ let decisions = Decisions::new()
     .with("call_abc", Decision::approve())
     .with("call_def", Decision::reject("The invoice must be retained."));
 
-let response = BillingAgent { account_id: user.account_id }
+let response = BillingAgent { user: user.clone() }
     .for_user(&user)
     .resume(conversation_id)
     .approvals(decisions)
@@ -1757,7 +1821,7 @@ let decisions = Decisions::approve("call_abc")
 Если вы не храните диалоги в базе данных, сохраните `paused.messages` самостоятельно, например в сессии или cache, а затем передайте их в `resume_approvals`:
 
 ```rust
-let final_response = BillingAgent { account_id: user.account_id }
+let final_response = BillingAgent { user }
     .resume_approvals(paused.messages, decisions)
     .await?;
 ```
@@ -1774,7 +1838,7 @@ let final_response = BillingAgent { account_id: user.account_id }
 ```rust
 use std::collections::HashMap;
 
-use laravel::ai::{Agent, Decision};
+use laravel::ai::{Agent, Decision, Decisions};
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use serde_json::json;
@@ -1786,7 +1850,7 @@ use crate::models::User;
 #[validate(authenticated)]
 pub struct ChatInput {
     pub message: Option<String>,
-    pub decisions: Option<HashMap<String, Decision>>,
+    pub decisions: Option<HashMap<String, bool>>,
 }
 
 pub async fn chat(
@@ -1794,11 +1858,19 @@ pub async fn chat(
     Params(conversation_id): Params<String>,
     Valid(input): Valid<ChatInput>,
 ) -> laravel::Result<Json<serde_json::Value>> {
-    let agent = BillingAgent { account_id: user.account_id }
+    let agent = BillingAgent { user: user.clone() }
         .for_user(&user)
         .resume(conversation_id);
 
     let response = if let Some(decisions) = input.decisions {
+        let decisions: Decisions = decisions
+            .into_iter()
+            .map(|(id, approved)| match approved {
+                true => (id, Decision::approve()),
+                false => (id, Decision::reject("The user declined.")),
+            })
+            .collect();
+
         agent.approvals(decisions).await?
     } else if let Some(message) = input.message {
         agent.prompt(message).await?
@@ -1815,18 +1887,13 @@ pub async fn chat(
 }
 ```
 
-Когда статус ответа — `awaiting_approval`, фронтенд показывает ожидающие вызовы из `approvals` и отправляет решения пользователя обратно на тот же endpoint, используя идентификаторы вызовов как ключи:
+Когда статус ответа — `awaiting_approval`, фронтенд показывает ожидающие вызовы из `approvals` и отправляет решения пользователя обратно на тот же endpoint, передавая `true` или `false` для каждого идентификатора вызова инструмента:
 
 ```json
 {
     "decisions": {
-        "call_abc": {
-            "action": "approve"
-        },
-        "call_def": {
-            "action": "reject",
-            "reason": "The invoice must be retained."
-        }
+        "call_abc": true,
+        "call_def": false
     }
 }
 ```
@@ -1834,7 +1901,7 @@ pub async fn chat(
 <a name="combining-approvals-with-workflows"></a>
 ### Подтверждения в workflow
 
-Если подтверждение вызова может занять несколько часов или дней, например пока финансовый менеджер проверяет крупный возврат, используйте подтверждения вместе с [workflow с сохранением состояния](workflows.md). Типы `Response`, `Message` и `Decisions` реализуют `Serialize` и `Deserialize`, поэтому workflow может вызвать агента на одном шаге, приостановиться через `run.wait_for` с сохранением состояния до ответа проверяющего, а затем продолжить работу агента на следующем шаге. В ожидании queue worker остаётся свободен:
+Если подтверждение вызова может занять несколько часов или дней, например пока финансовый менеджер проверяет крупный возврат, используйте подтверждения вместе с [workflow с сохранением состояния](workflows.md). Типы `Response`, `Message` и `Decisions` реализуют `Serialize` и `Deserialize`, поэтому workflow может вызвать агента на одном шаге, приостановиться через `run.wait_for` с сохранением состояния до ответа проверяющего, а затем продолжить работу агента на следующем шаге. Пока идёт ожидание, queue worker остаётся свободен:
 
 ```rust
 use laravel::ai::{Agent, Decisions};
@@ -1842,10 +1909,11 @@ use laravel::queue::Queueable;
 use laravel::workflow::{Run, workflow};
 
 use crate::ai::BillingAgent;
+use crate::models::User;
 
 #[derive(Queueable)]
 pub struct ProcessRefund {
-    pub account_id: i64,
+    pub user: User,
     pub order_id: u64,
 }
 
@@ -1855,7 +1923,7 @@ impl ProcessRefund {
         let paused = run
             .step(
                 "draft refund",
-                BillingAgent { account_id: self.account_id }
+                BillingAgent { user: self.user.clone() }
                     .prompt(format!("Refund order #{}", self.order_id)),
             )
             .await?;
@@ -1873,7 +1941,7 @@ impl ProcessRefund {
 
             run.step(
                 "finish refund",
-                BillingAgent { account_id: self.account_id }
+                BillingAgent { user: self.user.clone() }
                     .resume_approvals(paused.messages, decisions),
             )
             .await?;
@@ -1884,7 +1952,7 @@ impl ProcessRefund {
 }
 ```
 
-Когда менеджер проверит ожидающий возврат в приложении, обработчик маршрута передаст его `Decisions` ожидающему workflow через `workflow::resume`:
+Когда менеджер проверит ожидающий подтверждения возврат в приложении, обработчик маршрута передаст его `Decisions` ожидающему workflow через `workflow::resume`:
 
 ```rust
 use laravel::ai::Decisions;

@@ -73,7 +73,7 @@ pub struct ForgotPassword {
 }
 
 pub async fn show_forgot_password() -> Page {
-    inertia::render("auth/ForgotPassword", props! {})
+    inertia::render("Auth/ForgotPassword", props! {})
 }
 
 pub async fn send_reset_link(
@@ -89,7 +89,7 @@ pub async fn send_reset_link(
 }
 ```
 
-Если пользователя с таким адресом нет, `send_reset_link` не отправляет письмо и возвращает тот же результат, что и при отправке. По ответу нельзя узнать, существует ли учётная запись. Показывайте одно и то же сообщение о результате в обоих случаях. Если пользователь запросит ещё одну ссылку в течение 60 секунд, `send_reset_link` не отправит новое письмо. По истечении этого времени новая ссылка заменит предыдущую.
+Если пользователя с таким адресом нет, `send_reset_link` не отправляет письмо и возвращает тот же результат, что и при отправке. По ответу нельзя узнать, существует ли учётная запись. Показывайте одно и то же сообщение о результате в обоих случаях. Если пользователь запросит ещё одну ссылку в течение 60 секунд, `send_reset_link` не отправит новое письмо; если он запросит её позже, новая ссылка заменит предыдущую.
 
 <a name="resetting-the-password"></a>
 ## Сброс пароля
@@ -128,7 +128,7 @@ pub async fn show_reset_password(
     Query(ResetLink { email }): Query<ResetLink>,
 ) -> Page {
     inertia::render(
-        "auth/ResetPassword",
+        "Auth/ResetPassword",
         props! { "token" => token, "email" => email },
     )
 }
@@ -150,7 +150,7 @@ pub async fn reset_password(
 <a name="logging-in-after-a-reset"></a>
 ### Вход после сброса пароля
 
-`reset` сам по себе не выполняет вход. Чтобы сразу выполнить вход без перенаправления на страницу входа, передайте пользователя, которого возвращает `reset`, методу `login`:
+`reset` сам по себе не выполняет вход. Чтобы сразу выполнить вход без перенаправления на страницу входа, передайте пользователя, которого возвращает `reset`, методу `login`. Вызовите `with_two_factor()`, чтобы пользователям, которые включили [двухфакторную аутентификацию](two-factor-authentication.md), по-прежнему нужно было вводить код:
 
 ```rust
 use laravel::auth::{Auth, Passwords};
@@ -163,7 +163,7 @@ pub async fn reset_password(
 ) -> laravel::Result<Redirect> {
     let user = passwords.reset(&form.email, &form.token, &form.password).await?;
 
-    auth.login(&user).await?;
+    auth.login(&user).with_two_factor().await?;
 
     Ok(redirect!(dashboard::show))
 }
@@ -186,11 +186,11 @@ pub async fn show_reset_password(
     Query(ResetLink { email }): Query<ResetLink>,
 ) -> laravel::Result<Page> {
     if passwords.validate(&email, &token).await?.is_none() {
-        return Ok(inertia::render("auth/ResetLinkExpired", props! {}));
+        return Ok(inertia::render("Auth/ResetLinkExpired", props! {}));
     }
 
     Ok(inertia::render(
-        "auth/ResetPassword",
+        "Auth/ResetPassword",
         props! { "token" => token, "email" => email },
     ))
 }
@@ -229,7 +229,7 @@ pub async fn send_reset_link(
 }
 ```
 
-Token сброса позволяет изменить пароль пользователя, поэтому храните его только в зашифрованном виде. Ставьте письмо в queue через `mail::to(..).queue(..)`: этот вызов шифрует письма в queue. Не помещайте token сброса пароля в обычный [job в queue](queues.md).
+Поскольку token сброса пароля позволяет изменить пароль пользователя, не храните его в незашифрованном хранилище. Ставьте письмо в queue через `mail::to(..).queue(..)`: этот вызов шифрует письма в queue. Не помещайте token сброса пароля в обычный [job в queue](queues.md).
 
 <a name="testing"></a>
 ## Тестирование

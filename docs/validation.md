@@ -1240,7 +1240,17 @@ pub async fn update(Valid(form): Valid<UpdateProfile>) -> laravel::Result<Redire
 }
 ```
 
-Правила сравнения дат (`after`, `today_or_after` и другие) понимают только стандартные форматы. Если нужно сравнить дату в другом формате, сначала разберите её в обработчике, затем сравните там же.
+Правила сравнения дат (`after`, `today_or_after` и другие) учитывают `date_format` каждого поля, поэтому можно сравнивать и даты в нестандартных форматах:
+
+```rust
+#[laravel::input]
+pub struct StoreBooking {
+    #[validate(required, date_format("%d/%m/%Y"))]
+    starts_on: String,
+    #[validate(required, date_format("%d/%m/%Y"), after(starts_on))]
+    ends_on: String,
+}
+```
 
 <a name="formats"></a>
 ### Форматы
@@ -1812,6 +1822,7 @@ pub struct OrderItem {
 | `min_items(1)` | Не менее 1 элемента |
 | `max_items(10)` | Не более 10 элементов |
 | `distinct` | Нет повторяющихся элементов |
+| `distinct(email)` | Нет двух элементов с одинаковым значением `email` |
 | `contains(["editor", "reviewer"])` | Содержит все перечисленные значения |
 | `doesnt_contain(["admin", "owner"])` | Не содержит ни одного из перечисленных значений |
 | `list` | Ключи идут по порядку — `0`, `1`, `2` и так далее |
@@ -1830,6 +1841,26 @@ pub struct UpdateRoles {
     roles: Vec<String>,
 }
 ```
+
+Иногда нужно, чтобы у элементов списка не совпадали значения только одного поля. Например, если через форму приглашают в команду несколько человек, у двоих может быть одинаковое имя, но у каждого должен быть свой адрес электронной почты. Само по себе правило `distinct` сравнивает элементы целиком и пропустит двух приглашённых с одним адресом и разными именами. Чтобы сравнивать только значения нужного поля, укажите его имя в `distinct`:
+
+```rust
+#[laravel::input]
+pub struct StoreInvites {
+    #[validate(required, max_items(50), distinct(email))]
+    invitees: Vec<Invitee>,
+}
+
+#[laravel::input]
+pub struct Invitee {
+    #[validate(required, max_length(255))]
+    name: String,
+    #[validate(required, email)]
+    email: String,
+}
+```
+
+Если у первого и третьего приглашённых один и тот же адрес, Laravel добавит ошибку к обоим полям (`invitees.0.email` и `invitees.2.email`), чтобы на странице можно было отметить каждое из них. Правило `distinct(email)` пропускает элементы, у которых поле оставлено пустым. Чтобы отдельно проверить уникальность второго поля, добавьте ещё одно правило, например `distinct(email), distinct(phone)`.
 
 <a name="custom-messages-and-labels"></a>
 ## Собственные сообщения и подписи полей

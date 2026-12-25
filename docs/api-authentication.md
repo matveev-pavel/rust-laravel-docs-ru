@@ -230,7 +230,9 @@ route.middleware(Authenticate).group(|route| {
 });
 ```
 
-Если у token нет нужного scope, Laravel возвращает ответ `403`. Вы также можете проверить отдельный scope у аутентифицированного пользователя методом `user.token_can(...)` (или у `Auth<User>` методом `auth.token_can(...)`) и посмотреть текущий token с помощью `auth.token()`:
+Если у token нет нужного scope, Laravel возвращает ответ `403`. Заголовок `WWW-Authenticate` сообщает клиенту, какие scope нужны для доступа к маршруту. Например, он может содержать `Bearer error="insufficient_scope", scope="orders:read"`.
+
+Вы также можете проверить отдельный scope у аутентифицированного пользователя методом `user.token_can(...)` (или у `Auth<User>` методом `auth.token_can(...)`) и посмотреть текущий token с помощью `auth.token()`:
 
 ```rust
 if user.token_can("orders:create") {
@@ -311,18 +313,18 @@ fn schedule(schedule: &mut Schedule) {
 <a name="mobile-apps"></a>
 ## Аутентификация в мобильных приложениях
 
-Вместо того чтобы просить пользователей копировать token на телефон, можно предложить им входить по адресу электронной почты и паролю. Сначала зарегистрируйте в `src/routes/api.rs` маршрут входа [с ограничением частоты запросов](rate-limiting.md), на который не распространяется защита `Authenticate`:
+Вместо того чтобы просить пользователей копировать token на телефон, можно предложить им входить по адресу электронной почты и паролю. Зарегистрируйте в `src/routes/api.rs` маршрут входа, на который не распространяется защита `Authenticate`. Laravel сам [ограничивает число попыток ввода пароля](authentication.md#throttling-login-attempts):
 
 ```rust
-use laravel::http::middleware::Throttle;
-
-route.post("/tokens", tokens::store).middleware(Throttle::per_minute(5));
+route.post("/tokens", tokens::store);
 ```
 
-В обработчике `tokens::store` проверяйте учётные данные через `validate` без открытия сессии. Приложение также должно передать имя, которое пользователь узнает на странице настроек, например «iPhone Тейлора»:
+Приложение также должно передать имя, которое пользователь узнает на странице настроек, например «iPhone Тейлора».
+
+Метод `validate` проверяет только адрес электронной почты и пароль. Если ваше приложение поддерживает [двухфакторную аутентификацию](two-factor-authentication.md), добавьте необязательное поле `code`. Если пользователь включил двухфакторную аутентификацию, а в запросе нет кода, верните `{"two_factor": true}`. Тогда приложение сможет запросить у пользователя код из приложения-аутентификатора или код восстановления и повторить запрос с полем `code`. Проверьте этот код через `two_factor.verify(&user, code).await?`:
 
 ```rust
-use laravel::auth::{Auth, PersonalAccessToken};
+use laravel::auth::{Auth, PersonalAccessToken, TwoFactor};
 use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -331,21 +333,32 @@ use serde_json::{Value, json};
 #[laravel::input]
 #[validate(anyone)]
 pub struct Login {
+    #[transform(lowercase)]
     #[validate(required, email)]
     email: String,
     #[validate(required)]
     password: Password,
     #[validate(required, max_length(255))]
     device_name: String,
+    code: Option<Password>,
 }
 
 pub async fn store(
     auth: Auth<User>,
+    two_factor: TwoFactor<User>,
     form: Valid<Login>,
 ) -> laravel::Result<Json<Value>> {
     let Some(user) = auth.validate(&form.email, &form.password).await? else {
         invalid!(email => "These credentials do not match our records.");
     };
+
+    if user.has_two_factor() {
+        let Some(code) = &form.code else {
+            return Ok(Json(json!({ "two_factor": true })));
+        };
+
+        two_factor.verify(&user, code).await?;
+    }
 
     let token = PersonalAccessToken::create(&user, &form.device_name).await?;
 
@@ -353,7 +366,7 @@ pub async fn store(
 }
 ```
 
-Если учётные данные неверны, Laravel возвращает ответ `422` с ошибкой валидации. Иначе приложение должно сохранить token в защищённом хранилище устройства и отправлять его в последующих запросах как [Bearer token](#protecting-routes).
+Метод `two_factor.verify` проверяет коды из приложения-аутентификатора и коды восстановления, помечает код как использованный и ограничивает число попыток пятью в минуту, как при проверке кода в браузере. Если учётные данные или код неверны, Laravel возвращает ответ `422` с ошибкой валидации. Если попыток слишком много, Laravel возвращает ответ `429`. Получив token, приложение должно сохранить его в защищённом хранилище устройства и отправлять его в последующих запросах как [Bearer token](#protecting-routes).
 
 <a name="logging-out"></a>
 ### Выход из аккаунта

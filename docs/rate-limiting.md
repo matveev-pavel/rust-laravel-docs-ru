@@ -228,42 +228,13 @@ pub async fn store(user: Authenticated<User>) -> laravel::Result<Redirect> {
 <a name="clearing-attempts"></a>
 ### Сброс счётчика попыток
 
-Иногда после успешного действия нужно сбросить счётчик попыток клиента. Например, в форме входа [вызов `throttle` при попытке входа](authentication.md#throttling-login-attempts) сбрасывает счётчик после успешного входа. Если нужно подождать, время ожидания указывается в сообщении об ошибке валидации.
-
-Если вы хотите вернуть ответ с кодом `429`, можно вести счётчик самостоятельно. Вызовите `rate_limit::attempt` до проверки пароля, чтобы одновременные запросы не могли обойти лимит. После успешного входа вызовите `rate_limit::clear`.
+Иногда после успешного действия нужно сбросить счётчик попыток клиента. Например, Laravel [ограничивает число попыток входа](authentication.md#throttling-login-attempts) и сбрасывает счётчик, если пароль верный. Чтобы сбросить счётчик для лимита в своём коде, после успешного действия передайте в `rate_limit::clear` тот же ключ:
 
 ```rust
-use laravel::auth::Auth;
-use laravel::hash::Password;
-use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
-use laravel::validation::ValidRequest;
+use laravel::rate_limit;
 
-#[laravel::input]
-#[validate(anyone)]
-pub struct Login {
-    #[validate(required, email)]
-    email: String,
-    #[validate(required)]
-    password: Password,
-}
-
-pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(5);
-
-    let key = format!("login:{}|{}", login.email.ascii().to_lowercase(), login.request().ip_network());
-
-    rate_limit::attempt(&key, limit).await??;
-
-    auth.attempt(&login.email, &login.password).await?;
-
-    rate_limit::clear(&key).await?;
-
-    Ok(Redirect::intended(dashboard::show, ()))
-}
+rate_limit::clear(&format!("invitations:{}", user.id)).await?;
 ```
-
-Обработчик извлекает [`ValidRequest`](validation.md#reading-the-request-with-the-input) вместо `Valid`, чтобы получить и прошедшие валидацию поля `Login`, и сведения о сети клиента. Метод `ip_network()` возвращает IPv4-адрес или сеть IPv6 с префиксом `/64`, например `2001:db8::/64`.
 
 <a name="counting-only-some-attempts"></a>
 ### Учёт только части попыток

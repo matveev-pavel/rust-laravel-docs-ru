@@ -223,16 +223,16 @@ pub async fn sync(user: Authenticated<User>) -> laravel::Result<Redirect> {
 <a name="encrypted-lists-and-structs"></a>
 ### Списки и структуры
 
-Чтобы зашифровать список или словарь, объявите поле с типом `Encrypted<Vec<T>>`, `Encrypted<HashMap<K, V>>` или `Encrypted<serde_json::Value>`. Laravel зашифрует представление значения в JSON. В этом поле хранятся коды восстановления двухфакторной аутентификации пользователя:
+Чтобы зашифровать список или словарь, объявите поле с типом `Encrypted<Vec<T>>`, `Encrypted<HashMap<K, V>>` или `Encrypted<serde_json::Value>`. Laravel зашифрует представление значения в JSON. Например, в модели `User` можно хранить список телефонов для экстренной связи:
 
 ```rust
 use laravel::crypt::Encrypted;
 
 #[serde(skip)]
-pub recovery_codes: Option<Encrypted<Vec<String>>>,
+pub emergency_numbers: Option<Encrypted<Vec<String>>>,
 ```
 
-При создании или обновлении записи передавайте незашифрованный список, как в `update!(user { recovery_codes: codes })`. После загрузки модели значение поля можно разыменовать до списка, поэтому `user.recovery_codes.as_ref().map(|codes| codes.len())` позволяет узнать число кодов.
+Передайте незашифрованный список в `create!` или `update!`, как в `update!(user { emergency_numbers: numbers })`. После загрузки записи пользователя число номеров можно узнать с помощью `user.emergency_numbers.as_ref().map(|numbers| numbers.len())`.
 
 Чтобы зашифровать собственную структуру, добавьте к ней derive [`db::Json`](database.md#json-collections-and-identifiers), как для столбца JSON. В этом примере проект хранит URL для webhook и секрет для подписи. Проект вызывает webhook после каждого deploy:
 
