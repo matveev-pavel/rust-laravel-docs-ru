@@ -54,7 +54,6 @@
 | `resources/js/pages/` | Компоненты страниц [Inertia](inertia.md). Обработчик рендерит компонент по имени. Так, `inertia::render("Welcome", ...)` рендерит `Welcome.tsx`. Компонент `Error.tsx` рендерит [страницы ошибок](inertia.md#error-pages) приложения. |
 | `resources/views/app.html` | [Корневое представление](inertia.md#the-root-view), то есть HTML-документ, внутри которого рендерится каждая страница. Остальные [представления](views.md) тоже лежат в `resources/views`. |
 | `resources/css/app.css` | Стили приложения, которые импортируют Tailwind. |
-| `resources/images/` | Изображения, которые импортируют страницы. Vite включает их в сборку вместе с остальными ассетами. |
 
 <a name="the-storage-directory"></a>
 ### Каталог `storage`
