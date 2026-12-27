@@ -230,7 +230,7 @@ laravel-rust = { version = "0.1", features = ["database-postgres", "sqs"] }
 
 | Переменная | Описание | По умолчанию |
 | --- | --- | --- |
-| `AWS_DEFAULT_REGION` | Регион AWS | Регион, который определяет AWS SDK (например, по `AWS_REGION`) |
+| `SQS_REGION` | Регион AWS для ваших queue | `AWS_DEFAULT_REGION`, а если эта переменная не задана — регион, который определяет AWS SDK (например, по `AWS_REGION`) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Учётные данные AWS | Учётные данные определяет AWS SDK, например по роли IAM контейнера |
 | `SQS_PREFIX` | Базовый URL для queue (`https://sqs.us-east-1.amazonaws.com/123456789012`) | URL каждой queue определяется по её имени |
 | `SQS_SUFFIX` | Суффикс, который добавляется к имени каждой queue (например, `-production`) | Без суффикса |
