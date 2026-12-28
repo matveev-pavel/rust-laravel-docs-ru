@@ -110,7 +110,7 @@ impl ServiceProvider for InspireServiceProvider {
 | `logging()` | Пользовательские [слои `tracing`](#logging) | `with_logging` |
 | `head()` | [Теги `<head>`](head.md) по умолчанию | `with_head` |
 | `migrations()` | [Миграции](#migrations) пакета | `with_migrations` |
-| `sessions()`, `cache()`, `mail()`, `queue()`, `features()` | Пользовательские драйверы, например [хранилище сессий](session.md#session-stores-of-your-own) или [хранилище cache](cache.md#custom-drivers) | `with_services` |
+| `sessions()`, `cache()`, `storage()`, `mail()`, `queue()`, `features()` | Пользовательские драйверы, например [хранилище сессий](session.md#session-stores-of-your-own), [хранилище cache](cache.md#custom-drivers) или [драйвер хранилища](filesystem.md#custom-drivers) | `with_services` |
 
 Пакеты не могут регистрировать [guard аутентификации](authentication.md#registering-a-guard). Это может делать только приложение через `with_auth`.
 

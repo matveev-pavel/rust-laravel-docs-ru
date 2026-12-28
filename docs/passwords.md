@@ -172,10 +172,10 @@ pub async fn reset_password(
 <a name="checking-a-link"></a>
 ### Проверка ссылки перед показом формы
 
-Пользователь может открыть ссылку, срок действия которой истёк или которой уже воспользовались. Чтобы сообщить ему об этом до ввода нового пароля, вызовите `validate` на странице сброса пароля. Метод возвращает найденного пользователя или `None`. Проверка не расходует token сброса пароля:
+Пользователь может открыть ссылку, срок действия которой истёк или которой уже воспользовались. Чтобы сообщить ему об этом до ввода нового пароля, вызовите `validate` на странице сброса пароля. Метод возвращает найденного пользователя. Проверка не расходует token сброса пароля. Если ссылка недействительна, можно проверить, имеет ли ошибка тип `InvalidResetToken`:
 
 ```rust
-use laravel::auth::Passwords;
+use laravel::auth::{InvalidResetToken, Passwords};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
@@ -185,8 +185,12 @@ pub async fn show_reset_password(
     Params(token): Params<String>,
     Query(ResetLink { email }): Query<ResetLink>,
 ) -> laravel::Result<Page> {
-    if passwords.validate(&email, &token).await?.is_none() {
-        return Ok(inertia::render("Auth/ResetLinkExpired", props! {}));
+    if let Err(error) = passwords.validate(&email, &token).await {
+        if error.is::<InvalidResetToken>() {
+            return Ok(inertia::render("Auth/ResetLinkExpired", props! {}));
+        }
+
+        return Err(error);
     }
 
     Ok(inertia::render(

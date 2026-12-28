@@ -20,6 +20,7 @@
     - [Загрузка файлов](#file-uploads)
 - [Удаление файлов](#deleting-files)
 - [Каталоги](#directories)
+- [Пользовательские драйверы](#custom-drivers)
 - [Тестирование](#testing)
 
 <a name="introduction"></a>
@@ -294,7 +295,7 @@ let imports = storage::build(LocalDisk::new("/var/imports"))?;
 let orders = imports.get("orders.csv").await?;
 ```
 
-Локальные диски, созданные по запросу, не монтируются для доступа по HTTP и не могут генерировать URL. Тем не менее с них можно [отдавать файлы на скачивание](#downloading-files). Диски S3, созданные по запросу, как обычно, могут генерировать и публичные, и временные URL.
+Локальные диски, созданные по запросу, не монтируются для доступа по HTTP и не могут генерировать URL. Тем не менее с них можно [отдавать файлы на скачивание](#downloading-files). Созданные по запросу диски S3 и диски с пользовательским драйвером могут генерировать публичные и временные URL, если драйвер поддерживает эту возможность.
 
 <a name="retrieving-files"></a>
 ## Получение файлов
@@ -437,7 +438,7 @@ let upload = storage::temporary_upload_url_with_type(
 <a name="file-paths"></a>
 ### Пути к файлам
 
-Некоторым инструментам, например библиотекам для работы с изображениями и программам командной строки, нужен реальный файл на диске. Для локального диска метод `path` возвращает путь к файлу в файловой системе. Если передать пустой путь, метод вернёт путь к корневому каталогу диска. Для нелокальных дисков, например бакетов S3 или Laravel Cloud, метод возвращает `None`. В таком случае читайте байты файла:
+Некоторым инструментам, например библиотекам для работы с изображениями и программам командной строки, нужен реальный файл на диске. Для локального диска метод `path` возвращает путь к файлу в файловой системе. Если передать пустой путь, метод вернёт путь к корневому каталогу диска. Для нелокальных дисков, например дисков S3, Laravel Cloud или дисков с пользовательским драйвером, метод возвращает `None` (в таком случае вместо пути нужно читать байты файла):
 
 ```rust
 use laravel::storage;
@@ -636,6 +637,150 @@ storage::make_directory("reports/2026").await?;
 
 storage::delete_directory("reports/2025").await?;
 ```
+
+<a name="custom-drivers"></a>
+## Пользовательские драйверы
+
+Чтобы хранить файлы в бэкенде без встроенного драйвера, например в Google Cloud Storage, Azure Blob Storage или на сервере SFTP, реализуйте trait `laravel::storage::Driver`. Laravel сам валидирует пути, ограничивает объём чтения, отдаёт файлы на скачивание и управляет работой [дисков с резервным чтением](#read-through-disks). Вам достаточно реализовать в драйвере шесть основных операций:
+
+```rust
+use laravel::storage::{
+    ByteStream, Driver, EntryKind, EntryStream, Metadata, NotFound, ReadFile,
+};
+
+pub struct GcsDriver {
+    pub bucket: String,
+}
+
+impl Driver for GcsDriver {
+    async fn read(&self, path: &str) -> laravel::Result<ReadFile> {
+        // Open the object for streaming, or return `Err(NotFound::new(path).into())`...
+        todo!()
+    }
+
+    async fn write(&self, path: &str, contents: ByteStream) -> laravel::Result<()> {
+        // Stream `contents` to `path`, replacing any existing object...
+        todo!()
+    }
+
+    async fn metadata(&self, path: &str) -> laravel::Result<Metadata> {
+        // Return `Metadata::new(size)` with optional `content_type` and `last_modified`...
+        todo!()
+    }
+
+    async fn delete(&self, path: &str) -> laravel::Result<()> {
+        // Delete `path`, succeeding when the file is already missing...
+        todo!()
+    }
+
+    async fn list(
+        &self,
+        directory: &str,
+        kind: EntryKind,
+        recursive: bool,
+    ) -> laravel::Result<EntryStream> {
+        // Yield paths relative to the disk root, or an empty stream when missing...
+        todo!()
+    }
+
+    async fn delete_directory(&self, path: &str) -> laravel::Result<()> {
+        // Delete `path` and every file inside it, succeeding when missing...
+        todo!()
+    }
+}
+```
+
+Чтобы создать возвращаемые значения и ошибки драйвера, используйте `Metadata::new(size)`, `ReadFile::new(metadata, stream)`, `NotFound::new(path)` и `DeleteFailed::new(failures)`. Laravel реэкспортирует `laravel::stream` (`empty`, `once`, `iter`, `try_stream` и `TryStreamExt`), `laravel::storage::Bytes` и `laravel::http::{HeaderMap, Method}`, поэтому пакету с драйвером не нужны прямые зависимости от `futures-util`, `bytes` или `http`.
+
+Для необязательных операций в `Driver` есть реализации по умолчанию. Переопределяйте только те операции, которые ваш бэкенд поддерживает напрямую. Переопределите `copy`, `rename`, `delete_many`, `read_range`, `make_directory` или `directory_exists`, если сервис предоставляет собственные операции, которые можно использовать вместо потоковых или последовательных реализаций Laravel. Переопределите `url`, `temporary_url` и `temporary_upload_url`, чтобы генерировать публичные и подписанные URL. Переопределите `location`, чтобы задать для каждого объекта канонический идентификатор (например, `gs://bucket/path`), который не даст удалить файл при перемещении между двумя конфигурациями дисков, указывающими на один и тот же бакет:
+
+```rust
+use std::time::SystemTime;
+
+use laravel::storage::{SignedRequest, TemporaryUrlOptions};
+
+async fn url(&self, path: &str) -> laravel::Result<Option<String>> {
+    Ok(Some(format!("https://storage.googleapis.com/{}/{path}", self.bucket)))
+}
+
+async fn temporary_url(
+    &self,
+    path: &str,
+    expires: SystemTime,
+    options: TemporaryUrlOptions<'_>,
+) -> laravel::Result<Option<String>> {
+    // Sign a download URL that expires at `expires`...
+    todo!()
+}
+
+async fn temporary_upload_url(
+    &self,
+    path: &str,
+    expires: SystemTime,
+    content_type: Option<&str>,
+) -> laravel::Result<Option<SignedRequest>> {
+    // Return `SignedRequest::new(url, method, headers)` for a direct upload...
+    todo!()
+}
+
+fn location(&self, path: &str) -> Option<String> {
+    Some(format!("gs://{}/{path}", self.bucket))
+}
+```
+
+Зарегистрируйте драйвер под выбранным именем в `src/app.rs`. Laravel вызовет фабрику только при первой операции с диском и передаст ей [контейнер](container.md) и конфигурацию диска:
+
+```rust
+use laravel::Application;
+
+#[derive(Debug)]
+pub struct GcsSettings {
+    pub bucket: String,
+}
+
+Application::configure()
+    .with_services(|app| {
+        app.storage().extend("gcs", async |_app, definition| {
+            let settings = definition.settings::<GcsSettings>()?;
+
+            Ok(GcsDriver {
+                bucket: settings.bucket.clone(),
+            })
+        });
+    });
+```
+
+Пакет может зарегистрировать свой драйвер в [service provider](packages.md#service-providers), в методе `register`. Затем определите диск в `src/config/filesystems.rs`, указав имя драйвера через `DiskConfig::custom`. Если один драйвер используют несколько дисков, задайте настройки для каждого диска отдельно:
+
+```rust
+// src/config/filesystems.rs
+use laravel::config::filesystems::{DiskConfig, Filesystems};
+use laravel::config::{self, Env};
+
+use crate::storage::GcsSettings;
+
+#[config::section]
+fn filesystems(env: &Env) -> Filesystems {
+    let mut filesystems = Filesystems::from_env(env);
+
+    filesystems.add_disk(
+        "gcs",
+        DiskConfig::custom("gcs").settings(GcsSettings {
+            bucket: env.get::<String>("GCS_BUCKET").unwrap_or_default(),
+        }),
+    );
+
+    filesystems
+}
+```
+
+Укажите диск в `.env`, чтобы использовать его по умолчанию, или обращайтесь к нему по имени через `storage::disk("gcs")?`:
+
+```ini
+FILESYSTEM_DISK=gcs
+```
+
+После регистрации драйвера можно также создавать безымянные диски по запросу с помощью `storage::build(DiskConfig::custom("gcs").settings(..))`.
 
 <a name="testing"></a>
 ## Тестирование

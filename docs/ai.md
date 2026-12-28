@@ -875,7 +875,7 @@ pub async fn chat(message: String) -> Stream<String> {
 }
 ```
 
-По умолчанию Laravel отправляет именованные события SSE (`stream_start`, `text_delta`, `tool_call`, `tool_result`, `step_finish`, `finished`) с payload в формате JSON:
+По умолчанию Laravel отправляет именованные события SSE (`stream_start`, `text_delta`, `tool_call`, `tool_result`, `step_finish`, `stream_end`) с payload в формате JSON:
 
 ```text
 event: stream_start
@@ -887,8 +887,8 @@ data: {"type":"text_delta","id":"text-0","delta":"Hello"}
 event: text_delta
 data: {"type":"text_delta","id":"text-0","delta":", world!"}
 
-event: finished
-data: {"type":"finished","output":"Hello, world!","usage":{"input_tokens":18,"output_tokens":4}}
+event: stream_end
+data: {"type":"stream_end","output":"Hello, world!","usage":{"input_tokens":18,"output_tokens":4}}
 ```
 
 Чтобы подключить готовую библиотеку чата для фронтенда без собственного парсера SSE, переключите формат передачи на [потоковый протокол Vercel AI SDK](https://ai-sdk.dev/docs/ai-sdk-ui/stream-protocol) через `.vercel()` (совместим с `useChat`) или на [протокол Agent User Interaction (AG-UI)](https://docs.ag-ui.com) через `.ag_ui()` (совместим с клиентами AG-UI, такими как CopilotKit):
@@ -983,7 +983,7 @@ while let Some(event) = stream.next().await {
 <a name="broadcasting-streams"></a>
 ### Потоки через broadcasting
 
-Чтобы отправить вывод агента из [job в queue](queues.md) в подключённые браузеры по WebSocket, вызовите `broadcast` с [каналом broadcasting](broadcasting.md):
+Чтобы передавать вывод агента потоком из [job в queue](queues.md) в подключённые браузеры по WebSocket, вызовите `broadcast` с [каналом broadcasting](broadcasting.md):
 
 ```rust
 use laravel::ai;
@@ -994,7 +994,7 @@ let response = ai::prompt("Generate the quarterly summary.")
     .await?;
 ```
 
-Каждое событие потока сразу публикуется в канале под своим именем, например `text_delta` или `finished`. Когда генерация завершится, `broadcast` вернёт итоговый `Response<T>`.
+Каждое событие потока сразу публикуется в канале под своим именем, например `text_delta` или `stream_end`. Когда генерация завершится, `broadcast` вернёт итоговый `Response<T>`.
 
 <a name="conversations"></a>
 ## Хранение диалогов

@@ -74,8 +74,6 @@
 - ## Коммуникации
     - [Почта](mail.md)
     - [Уведомления](notifications.md)
-    - [Slack](slack.md)
-    - [SMS](sms.md)
 - ## Утилиты
     - [Даты и время](time.md)
     - [Лотерея](lottery.md)

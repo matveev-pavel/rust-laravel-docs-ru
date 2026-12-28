@@ -899,7 +899,7 @@ API для fake и assertion описан в руководстве по тес�
 - [Паузы](tasks.md#testing-pauses) (`task::fake_sleep`)
 - [Процессы](processes.md#testing) (`process::fake`)
 - [Queue](queues.md#testing) (`queue::fake`)
-- [SMS](sms.md#testing) (`sms::fake`)
+- [SMS](notifications.md#sending-a-text-without-a-notification) (`sms::fake`)
 
 <a name="swapping-services"></a>
 ## Замена сервисов

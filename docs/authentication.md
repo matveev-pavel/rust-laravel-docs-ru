@@ -173,9 +173,9 @@ pub async fn login(auth: Auth<User>, form: Valid<Login>) -> laravel::Result<Redi
 
 Если указан неверный адрес электронной почты или пароль, `attempt` возвращает ошибку [валидации](validation.md). Браузер возвращается к форме, где у поля `email` появляется сообщение «These credentials do not match our records». Клиент, ожидающий JSON, получает ответ с кодом `422`. Если в модели `User` есть поле с атрибутом `#[auth(username)]`, ошибка будет привязана к этому полю. Дайте полю формы такое же имя.
 
-После успешного входа `attempt` генерирует новый идентификатор сессии, сохраняет в ней пользователя и возвращает его. `Redirect::intended` возвращает пользователя на URL, который тот пытался открыть до того, как [`Authenticate`](#redirecting-guests) перенаправил его на страницу входа. Если такого URL нет, пользователь попадёт на указанный вами маршрут.
+При успешной проверке `attempt` генерирует новый идентификатор сессии, сохраняет в ней пользователя и возвращает его. `Redirect::intended` возвращает пользователя на URL, который тот пытался открыть до того, как [`Authenticate`](#redirecting-guests) перенаправил его на страницу входа. Если такого URL нет, пользователь попадёт на указанный вами маршрут.
 
-Laravel хеширует пароли с помощью Bcrypt. Если вы увеличите `BCRYPT_ROUNDS`, при следующем входе пользователя `attempt` автоматически заново захеширует его пароль с новым коэффициентом трудоёмкости. Это описано в руководстве по [хешированию](hashing.md#determining-if-a-password-needs-to-be-rehashed).
+По умолчанию Laravel хеширует пароли с помощью bcrypt. Он также поддерживает Argon2i и Argon2id. Если вы смените `HASH_DRIVER` или повысите трудоёмкость хеширования, при следующем входе пользователя `attempt` автоматически заново захеширует его пароль с новыми настройками. Это описано в руководстве по [хешированию](hashing.md#determining-if-a-password-needs-to-be-rehashed).
 
 <a name="throttling-login-attempts"></a>
 ### Ограничение числа попыток входа
@@ -285,23 +285,23 @@ pub async fn sign_up(
 <a name="handling-a-failed-login-yourself"></a>
 ### Как обработать неудачный вход самостоятельно
 
-Если вам нужно самостоятельно обработать неудачный вход, вызовите `validate` перед `login`. Метод `validate` возвращает пользователя, если адрес электронной почты и пароль совпадают с учётными данными, и `None` в противном случае. При этом пользователь не входит в систему.
+Если вам нужно самостоятельно обработать неудачный вход, вызовите `validate` перед `login`. Метод `validate` возвращает найденного пользователя, не выполняя вход. Если адрес электронной почты и пароль не подходят, метод возвращает ошибку валидации `InvalidCredentials`.
 
 Метод `login` сразу выполняет вход. Вызовите `with_two_factor()`, чтобы запросить код, если пользователь включил [двухфакторную аутентификацию](two-factor-authentication.md).
 
 Допустим, в таблице `users` есть столбец `suspended_at`, допускающий NULL. Этот обработчик формы `Login` [из примера выше](#attempting-a-login) записывает в log неудачные попытки входа и объясняет владельцам заблокированных аккаунтов, почему они не могут войти:
 
 ```rust
-use laravel::auth::Auth;
+use laravel::auth::{Auth, InvalidCredentials};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
 pub async fn login(auth: Auth<User>, form: Valid<Login>) -> laravel::Result<Redirect> {
-    let Some(user) = auth.validate(&form.email, &form.password).await? else {
-        tracing::info!(email = form.email, "failed login");
-
-        invalid!(email => "These credentials do not match our records.");
-    };
+    let user = auth.validate(&form.email, &form.password).await.inspect_err(|error| {
+        if error.is::<InvalidCredentials>() {
+            tracing::info!(email = form.email, "failed login");
+        }
+    })?;
 
     if user.suspended_at.is_some() {
         invalid!(email => "This account has been suspended.");

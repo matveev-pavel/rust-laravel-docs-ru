@@ -109,11 +109,11 @@ Message::new()
 laravel-rust = { version = "0.1", features = ["ses"] }
 ```
 
-Mailer `ses` читает `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` и `AWS_SESSION_TOKEN`. Если эти переменные не заданы, он использует настройки AWS SDK по умолчанию, например роль IAM сервера. Если задать `SES_CONFIGURATION_SET`, каждое письмо будет отправляться с указанным набором конфигурации:
+Mailer `ses` читает `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` и `AWS_SESSION_TOKEN`. Если эти переменные не заданы, он использует настройки AWS SDK по умолчанию, например роль IAM сервера. Если вы подтвердили домен в регионе, отличном от указанного в `AWS_DEFAULT_REGION`, укажите этот регион в `SES_REGION`. Можно также задать `SES_CONFIGURATION_SET`, чтобы каждое письмо отправлялось с указанным набором конфигурации:
 
 ```ini
 MAIL_MAILER=ses
-AWS_DEFAULT_REGION=us-east-1
+SES_REGION=eu-west-1
 SES_CONFIGURATION_SET=transactional
 ```
 
