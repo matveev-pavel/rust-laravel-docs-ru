@@ -71,11 +71,10 @@ let posts = Post::search(terms)
 <a name="configuration"></a>
 ## Конфигурация
 
-Поиск подключается через необязательную Cargo feature. Включите `search` для `laravel-rust` в файле `Cargo.toml` приложения:
+Чтобы искать по моделям, включите Cargo feature `search` для Laravel вместе с [драйвером базы данных](database.md#drivers):
 
-```toml
-[dependencies]
-laravel-rust = { version = "1", features = ["database-postgres", "search"] }
+```shell
+cargo add laravel-rust --features search
 ```
 
 Laravel читает настройки поиска из переменных окружения. Значения по умолчанию подходят большинству приложений:

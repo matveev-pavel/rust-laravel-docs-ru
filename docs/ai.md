@@ -120,11 +120,10 @@ let response = SupportAgent.prompt("Where is order #42?").await?;
 <a name="configuration"></a>
 ## Конфигурация
 
-Поддержка ИИ — необязательная Cargo feature. Приложения, которым она не нужна, не тратят время на её компиляцию. Включите `ai` у `laravel-rust` в `Cargo.toml`:
+Чтобы использовать SDK для ИИ, включите Cargo feature `ai` у Laravel:
 
-```toml
-[dependencies]
-laravel-rust = { version = "1", features = ["ai"] }
+```shell
+cargo add laravel-rust --features ai
 ```
 
 Laravel читает настройки провайдеров из файла `.env`. Задайте `AI_PROVIDER`, чтобы выбрать провайдера по умолчанию для текста (`laravel-cloud`, `anthropic`, `openai`, `gemini`, `xai`, `ollama` или собственное имя, которое вы зарегистрировали в конфигурации). Можно также выбрать отдельных провайдеров по умолчанию для векторных представлений (`AI_EMBEDDINGS_PROVIDER`), классификации (`AI_CLASSIFICATION_PROVIDER`), генерации изображений (`AI_IMAGES_PROVIDER`), генерации аудио (`AI_AUDIO_PROVIDER`) и расшифровки аудио (`AI_TRANSCRIPTION_PROVIDER`):

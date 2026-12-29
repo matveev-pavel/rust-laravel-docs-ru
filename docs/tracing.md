@@ -19,11 +19,10 @@
 <a name="exporting-traces"></a>
 ## Экспорт trace
 
-Чтобы экспортировать trace, добавьте feature `opentelemetry` для Laravel к зависимости `laravel-rust` в файле `Cargo.toml`:
+Чтобы экспортировать trace, включите Cargo feature `opentelemetry` для Laravel:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
+```shell
+cargo add laravel-rust --features opentelemetry
 ```
 
 Затем задайте стандартные переменные окружения OpenTelemetry в файле `.env`. Laravel начнёт экспортировать trace, как только вы укажете endpoint:

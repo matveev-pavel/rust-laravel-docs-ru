@@ -44,10 +44,14 @@ cargo add laravel-rust --no-default-features
 
 Cargo объединяет включённые feature по всему графу зависимостей. Если оставить в пакете feature по умолчанию, Inertia и MiniJinja будут подключаться к каждому приложению, которое его установит. Включайте `inertia`, только если пакет использует `laravel::inertia`, а `minijinja` — только если он обращается к движку MiniJinja напрямую. Feature `database` включайте, если пакет поставляется с [миграциями](#migrations):
 
-```toml
-# Cargo.toml
-[dependencies]
-laravel-rust = { version = "0.1", default-features = false, features = ["database"] }
+```shell
+cargo add laravel-rust --no-default-features --features database
+```
+
+Выбор [драйвера базы данных](database.md#drivers) оставьте за приложением. Чтобы запускать тесты пакета с SQLite, подключите драйвер через зависимость для разработки:
+
+```shell
+cargo add --dev laravel-rust --no-default-features --features database-sqlite
 ```
 
 <a name="service-providers"></a>
@@ -694,12 +698,10 @@ async fn boot(&self, app: &Container) -> laravel::Result<()> {
 
 Поместите интеграционные тесты пакета в каталог `tests/` в корне crate, например в `tests/package.rs`. Cargo компилирует файлы из `tests/` как отдельные crate, поэтому тесты обращаются к пакету через его публичный API так же, как приложение, которое его использует.
 
-Если тестам нужна feature для Laravel, которую пакет не включает в `[dependencies]` (например, `minijinja` для рендеринга представлений `.html`), добавьте её в `[dev-dependencies]` файла `Cargo.toml`. Тогда она не будет подключаться к приложениям вместе с пакетом:
+Если feature Laravel нужна только для тестов, включите её с опцией `--dev`. Тогда приложениям, которые устанавливают ваш пакет, не придётся компилировать эту feature. Например, для рендеринга представлений `.html` в тестах включите `minijinja`:
 
-```toml
-# Cargo.toml
-[dev-dependencies]
-laravel-rust = { version = "0.1", default-features = false, features = ["minijinja"] }
+```shell
+cargo add --dev laravel-rust --no-default-features --features minijinja
 ```
 
 В пакете, в отличие от приложения, нет файлов `src/app.rs` и `src/testing.rs`. Вместо этого определите в `tests/package.rs` helper `configure` и `create`, которые собирают минимальное тестовое приложение с `for_testing(env!("CARGO_MANIFEST_DIR"))` и регистрируют ваш service provider. Затем передайте `create` в `#[laravel::test(app = create)]`:
@@ -736,7 +738,7 @@ async fn the_package_route_and_assets_work(app: Application) {
 }
 ```
 
-Атрибут `#[laravel::test(app = create)]` вызывает `create()` для каждого теста. Так каждый тест загружает изолированное приложение в окружении `testing` с новым ключом шифрования. Для компонентов, оставленных без настройки, приложение использует реализации в памяти. Вынесите создание приложения в отдельный helper, чтобы тесты не делили один уже загруженный экземпляр `Application`. Если у каждого теста своё приложение, сессии, cache, часы, fake и переопределения конфигурации изолированы, поэтому тесты можно безопасно запускать параллельно.
+Атрибут `#[laravel::test(app = create)]` вызывает `create()` для каждого теста. Так каждый тест загружает изолированное приложение в окружении `testing` с новым ключом шифрования. Для компонентов, оставленных без настройки, приложение использует реализации в памяти. Вынесите создание приложения в отдельный helper, чтобы тесты не делили один уже загруженный экземпляр `Application`. Если у каждого теста своё приложение, то сессии, cache, часы, fake и переопределения конфигурации изолированы, поэтому тесты можно безопасно запускать параллельно.
 
 Возвращайте `ApplicationBuilder` из `configure()`, чтобы задать общие настройки тестов в одном месте. Например, используйте `.with_envs(..)` для переменных окружения тестов, `.refresh_database()` для пакетов, которые поставляются с [миграциями](#migrations), или `.with_routing(..)`, чтобы определить маршруты приложения и проверить middleware пакета и внедрённые сервисы:
 

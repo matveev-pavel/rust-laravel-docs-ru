@@ -115,11 +115,10 @@ filesystems.add_disk(
 <a name="s3-compatible-disks"></a>
 ### Диски, совместимые с S3
 
-Чтобы хранить файлы в Amazon S3 или любом объектном хранилище, совместимом с S3, включите Cargo feature `s3` для Laravel в `Cargo.toml`:
+Чтобы хранить файлы в Amazon S3 или любом объектном хранилище, совместимом с S3, включите Cargo feature `s3` для Laravel:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["s3"] }
+```shell
+cargo add laravel-rust --features s3
 ```
 
 Затем задайте переменные `AWS_*` в файле `.env`. Если не задать ключ доступа и секрет, диск воспользуется стандартной цепочкой поиска учётных данных AWS SDK и сможет, например, использовать роль IAM для EC2 или ECS:

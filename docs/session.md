@@ -107,11 +107,10 @@ fn session(env: &Env) -> Session {
 <a name="redis-sessions"></a>
 ### Сессии в Redis
 
-Чтобы хранить сессии в Redis, включите Cargo feature `redis` для зависимости `laravel-rust` в файле `Cargo.toml`.
+Чтобы хранить сессии в Redis, включите Cargo feature `redis` для Laravel:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "redis"] }
+```shell
+cargo add laravel-rust --features redis
 ```
 
 Затем выберите драйвер `redis` в файле `.env`.

@@ -58,11 +58,10 @@ Laravel выбирает драйвер по схеме URL: `postgres://`, `mys
 <a name="drivers"></a>
 ### Драйверы
 
-Каждый драйвер базы данных включается через Cargo feature у зависимости `laravel-rust`, поэтому приложение компилирует только те драйверы, которыми пользуется. В новых приложениях feature `database-postgres` включена в `Cargo.toml`. Чтобы сменить драйвер или добавить другую СУБД, измените список feature в `Cargo.toml`:
+Laravel использует Cargo feature, чтобы компилировать только нужные драйверы баз данных. В новых приложениях включена feature `database-postgres`. Чтобы использовать SQLite вместе с PostgreSQL, включите `database-sqlite`:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "database-sqlite"] }
+```shell
+cargo add laravel-rust --features database-sqlite
 ```
 
 | Feature | Базы данных |

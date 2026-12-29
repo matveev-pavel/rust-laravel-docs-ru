@@ -38,11 +38,10 @@ Laravel публикует события для broadcasting через сер�
 | `log` | Записывает в log имя события, каналы и payload каждого сообщения, не публикуя его. В новых приложениях используется для локальной разработки. |
 | `discard` | Отбрасывает все сообщения без записи в log. Используется, если `BROADCAST_CONNECTION` не задана или пуста. |
 
-Чтобы отправлять события через broadcasting в браузер на своём компьютере, нужен запущенный сервер Reverb. Для локальной разработки он доступен в Laravel через Cargo feature `reverb`. Добавьте `reverb` к уже включённым feature для `laravel-rust` в `Cargo.toml`.
+Чтобы при локальной разработке отправлять события в браузер через broadcasting, включите Cargo feature `reverb` для Laravel. Это позволит запустить локальный сервер Reverb.
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "redis", "sqs", "reverb"] }
+```shell
+cargo add laravel-rust --features reverb
 ```
 
 В файле `.env` переключите `BROADCAST_CONNECTION` на `reverb` и задайте учётные данные. Локальный сервер Reverb читает те же переменные `REVERB_APP_ID`, `REVERB_APP_KEY` и `REVERB_APP_SECRET`, что и соединение `reverb` для broadcasting. Поэтому для локальной разработки достаточно таких значений:
@@ -67,7 +66,7 @@ laravel reverb:start
 
 Подробнее о настройке и запуске локального сервера читайте в [руководстве по WebSockets](websockets.md). В production используйте управляемый [сервер Reverb](https://laravel.com/cloud/docs/resources/websockets) в Laravel Cloud вместо запуска `reverb:start`.
 
-Laravel доставляет сообщения через [queue](queues.md). Чтобы при локальной разработке события доходили до браузера, должны работать приложение, [queue worker](queues.md#running-the-worker) и `laravel reverb:start`. Команда `laravel dev` запускает приложение, queue worker и Vite, поэтому `laravel reverb:start` запустите в отдельном терминале одновременно с `laravel dev`. Переменные `BROADCAST_QUEUE_CONNECTION` и `BROADCAST_QUEUE` позволяют задать отдельное соединение queue или имя queue. Если они не заданы, используются соединение queue и queue приложения по умолчанию. Если сообщение должно дойти до браузеров без ожидания worker, его можно [опубликовать сразу](#delivery-and-transactions).
+Laravel доставляет сообщения через [queue](queues.md). Чтобы при локальной разработке события доходили до браузера, должны работать приложение, [queue worker](queues.md#running-the-worker) и `laravel reverb:start`. Команда `laravel dev` запускает приложение, queue worker и Vite, поэтому `laravel reverb:start` запустите в отдельном терминале одновременно с `laravel dev`. Переменные `BROADCAST_QUEUE_CONNECTION` и `BROADCAST_QUEUE` позволяют задать отдельное соединение queue или имя queue. Если они не заданы, используются соединение и queue приложения по умолчанию. Если сообщение должно дойти до браузеров без ожидания worker, его можно [опубликовать сразу](#delivery-and-transactions).
 
 <a name="broadcasting-events"></a>
 ## Отправка событий через broadcasting

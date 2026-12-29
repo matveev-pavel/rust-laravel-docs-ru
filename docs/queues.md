@@ -196,11 +196,13 @@ queue.failed = FailedJobs::Discard;
 <a name="redis"></a>
 ### Redis
 
-Чтобы хранить job в Redis, включите feature `redis` для Laravel в `Cargo.toml`, настройте [соединение с Redis](redis.md) и задайте `QUEUE_CONNECTION=redis`:
+Чтобы хранить job в Redis, включите Cargo feature `redis` для Laravel:
 
-```toml
-laravel-rust = { version = "0.1", features = ["database-postgres", "redis"] }
+```shell
+cargo add laravel-rust --features redis
 ```
+
+Затем настройте [соединение с Redis](redis.md), а в файле `.env` задайте `QUEUE_CONNECTION=redis`.
 
 Храните job в отдельной от [cache](cache.md) базе Redis: при очистке cache удаляются все ключи этой базы. По умолчанию соединение Redis `default` использует базу 0, а соединение `cache` — базу 1. Если в `REDIS_URL` указан номер базы, оба соединения используют её. В этом случае настройте для queue отдельное соединение с Redis. Laravel не добавляет префиксы к ключам queue, поэтому разным приложениям нужны отдельные серверы Redis.
 
@@ -220,13 +222,13 @@ queue.add_connection("redis", RedisQueue::from_env(env).block_for(5.seconds()));
 <a name="amazon-sqs"></a>
 ### Amazon SQS
 
-Чтобы использовать queue [Amazon SQS](https://aws.amazon.com/sqs/), включите feature `sqs` для Laravel в `Cargo.toml` и задайте `QUEUE_CONNECTION=sqs`:
+Чтобы использовать queue [Amazon SQS](https://aws.amazon.com/sqs/), включите Cargo feature `sqs` для Laravel:
 
-```toml
-laravel-rust = { version = "0.1", features = ["database-postgres", "sqs"] }
+```shell
+cargo add laravel-rust --features sqs
 ```
 
-Соединение `sqs` можно настроить через следующие переменные окружения:
+Затем в файле `.env` задайте `QUEUE_CONNECTION=sqs`. Соединение `sqs` можно настроить через следующие переменные окружения:
 
 | Переменная | Описание | По умолчанию |
 | --- | --- | --- |

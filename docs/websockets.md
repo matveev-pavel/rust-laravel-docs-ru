@@ -44,11 +44,10 @@ Reverb не нужен доступ к вашей базе данных или �
 <a name="installation"></a>
 ## Установка
 
-Локальный сервер Reverb включается с помощью необязательной Cargo feature `reverb`. По умолчанию она отключена, чтобы приложения, которые не запускают сервер, не компилировали его зависимости. В `Cargo.toml` добавьте `reverb` к feature, уже включённым для `laravel-rust`.
+Чтобы запустить локальный сервер Reverb, включите Cargo feature `reverb` в Laravel:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "redis", "sqs", "reverb"] }
+```shell
+cargo add laravel-rust --features reverb
 ```
 
 Когда вы включаете feature `reverb`, в приложении регистрируется консольная команда `reverb:start`. Эта feature нужна только для локального запуска `reverb:start`. Публиковать события в управляемый Reverb в [Laravel Cloud](https://laravel.com/cloud) можно и без неё.

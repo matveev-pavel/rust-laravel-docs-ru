@@ -18,11 +18,10 @@
 
 [Redis](https://redis.io) — хранилище пар «ключ — значение» с открытым исходным кодом, которое работает в оперативной памяти. Оно поддерживает строки, хеши, списки, множества и отсортированные множества и хорошо подходит для общих счётчиков, таблиц лидеров и распределённых блокировок на нескольких серверах приложения. На базе crate [`redis`](https://docs.rs/redis) Laravel предоставляет именованные соединения с Redis, которые настраиваются по тому же принципу, что и [соединения с базой данных](database.md).
 
-За поддержку Redis отвечает Cargo feature `redis`, по умолчанию она отключена. Включите её в `Cargo.toml`.
+В новых приложениях Cargo feature `redis` для Laravel уже включена. Если в вашем приложении она не включена, выполните:
 
-```toml
-[dependencies]
-laravel-rust = { version = "0.1", features = ["redis"] }
+```shell
+cargo add laravel-rust --features redis
 ```
 
 Без этой feature модуль `laravel::redis` не компилируется. Если её включить, в Redis также можно хранить данные [cache](cache.md#the-redis-store), [сессий](session.md#redis-sessions) и [queue](queues.md#redis).

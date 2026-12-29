@@ -103,13 +103,13 @@ Message::new()
 <a name="amazon-ses"></a>
 ### Amazon SES
 
-Чтобы отправлять письма через Amazon SES, включите feature `ses` для Laravel в своём `Cargo.toml`:
+Чтобы отправлять письма через Amazon SES, включите Cargo feature `ses` для Laravel:
 
-```toml
-laravel-rust = { version = "0.1", features = ["ses"] }
+```shell
+cargo add laravel-rust --features ses
 ```
 
-Mailer `ses` читает `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` и `AWS_SESSION_TOKEN`. Если эти переменные не заданы, он использует настройки AWS SDK по умолчанию, например роль IAM сервера. Если вы подтвердили домен в регионе, отличном от указанного в `AWS_DEFAULT_REGION`, укажите этот регион в `SES_REGION`. Можно также задать `SES_CONFIGURATION_SET`, чтобы каждое письмо отправлялось с указанным набором конфигурации:
+Mailer `ses` читает `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` и `AWS_SESSION_TOKEN`. Если эти переменные не заданы, он использует настройки AWS SDK по умолчанию, например роль IAM сервера. Если вы подтвердили домен в регионе, отличном от указанного в `AWS_DEFAULT_REGION`, укажите этот регион в `SES_REGION`. Можно также задать `SES_CONFIGURATION_SET`, чтобы каждое письмо отправлялось с указанным набором конфигураций:
 
 ```ini
 MAIL_MAILER=ses
