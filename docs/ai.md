@@ -236,13 +236,15 @@ GEMINI_MODEL=gemini-4-neon
 <a name="elevenlabs"></a>
 ### ElevenLabs
 
-Чтобы синтезировать речь или расшифровывать аудио через ElevenLabs, задайте `ELEVENLABS_API_KEY` и укажите `eleven` в `AI_AUDIO_PROVIDER` или `AI_TRANSCRIPTION_PROVIDER`:
+Чтобы настроить ElevenLabs для синтеза речи или расшифровки аудио, задайте `ELEVENLABS_API_KEY` и укажите `eleven` в `AI_AUDIO_PROVIDER` или `AI_TRANSCRIPTION_PROVIDER`:
 
 ```ini
 AI_AUDIO_PROVIDER=eleven
 AI_TRANSCRIPTION_PROVIDER=eleven
 ELEVENLABS_API_KEY=your-api-key
 ```
+
+Для голосов ElevenLabs, которые Laravel использует по умолчанию, нужен платный тариф. Если у вас бесплатный тариф, передайте в `.voice(...)` идентификатор голоса, доступного вашему аккаунту.
 
 Модели по умолчанию можно переопределить через `ELEVENLABS_AUDIO_MODEL` (по умолчанию `eleven_multilingual_v2`) и `ELEVENLABS_TRANSCRIPTION_MODEL` (по умолчанию `scribe_v2`), а свой базовый URL задать через `ELEVENLABS_URL`. ElevenLabs поддерживает только генерацию и расшифровку аудио.
 
@@ -1459,6 +1461,9 @@ fn tools(&self) -> Tools<Self> {
 ```
 
 Если вложенный агент определяет тип [структурированного вывода](#structured-output), Laravel автоматически сериализует результат в JSON, прежде чем вернуть его родительскому агенту.
+
+> [!NOTE]
+> Вложенные агенты не могут использовать инструменты, требующие [подтверждения от человека](#tool-approvals). Если вложенный агент вызовет такой инструмент, Laravel не выполнит его и сообщит родительскому агенту, что вызов завершился ошибкой. Регистрируйте инструменты, требующие подтверждения, у родительского агента.
 
 <a name="dynamic-and-provider-tools"></a>
 ### Динамические инструменты и инструменты провайдера
