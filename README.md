@@ -2,7 +2,7 @@
 
 Неофициальный русский перевод документации [Laravel Rust](https://laravel.com/rust/docs/installation). Читать удобнее на сайте: <https://matveev.tech/laravel-rust/>.
 
-Перевод сделан по ветке `0.x` репозитория [laravel/rust-framework](https://github.com/laravel/rust-framework), <!-- upstream -->commit [`46a112f`](https://github.com/laravel/rust-framework/commit/46a112facd94ee6130e5c372091155fc20725854) от 29 декабря 2026<!-- /upstream -->. Если перевод и оригинал расходятся, верен оригинал.
+Перевод сделан по ветке `0.x` репозитория [laravel/rust-framework](https://github.com/laravel/rust-framework), <!-- upstream -->commit [`76694b8`](https://github.com/laravel/rust-framework/commit/76694b87f3d04602effab054b7eec40593ab2786) от 30 декабря 2026<!-- /upstream -->. Если перевод и оригинал расходятся, верен оригинал.
 
 ## Как предложить правку
 

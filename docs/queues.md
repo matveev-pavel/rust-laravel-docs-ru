@@ -3,6 +3,7 @@
 - [Введение](#introduction)
     - [Соединения и queue](#connections-and-queues)
 - [Конфигурация](#configuration)
+    - [Хранилище cache для queue](#queue-cache-store)
     - [Драйверы](#drivers)
     - [Таблица job](#the-jobs-table)
     - [Redis](#redis)
@@ -91,6 +92,19 @@ laravel queue:work --queue=high,default
 | `DB_QUEUE_FAILED_CONNECTION`, `DB_QUEUE_FAILED_TABLE` | Где хранятся [job, завершившиеся ошибкой](#failed-jobs) | Соединение с базой данных по умолчанию и таблица `failed_jobs` |
 
 У соединений [Amazon SQS](#amazon-sqs) и [Laravel Cloud](#laravel-cloud) свои переменные окружения.
+
+<a name="queue-cache-store"></a>
+### Хранилище cache для queue
+
+В [хранилище cache](cache.md) по умолчанию Laravel хранит сигналы для worker, счётчики ошибок job, блокировки уникальных job и состояние подавления повторных отправок. Если в приложении у каждого tenant свой cache, для queue можно выбрать общее хранилище, не меняя хранилище cache по умолчанию для приложения:
+
+```rust
+laravel::Application::configure().with_services(|app| {
+    app.queue().use_cache("redis");
+});
+```
+
+Используйте одно и то же хранилище на всех серверах, которые отправляют или выполняют job. Если несколько tenant используют общее хранилище, включите ID tenant в `unique_id` и `debounce_id`, когда job разных tenant должны быть независимы друг от друга.
 
 <a name="drivers"></a>
 ### Драйверы
@@ -573,7 +587,7 @@ impl UpdateSearchIndex {
 Пока `UpdateSearchIndex` находится в queue или выполняется, Laravel молча игнорирует повторные отправки независимо от соединения и queue. Блокировка снимается автоматически после завершения job или его окончательного сбоя.
 
 > [!WARNING]
-> Уникальные job используют [атомарные блокировки в cache](cache.md#atomic-locks), поэтому все процессы, отправляющие job, и все worker должны работать с одним и тем же хранилищем cache по умолчанию, например `database` или `redis`.
+> Уникальные job используют [атомарные блокировки в cache](cache.md#atomic-locks), поэтому все процессы, отправляющие job, и все worker должны работать с одним и тем же [хранилищем cache для queue](#queue-cache-store), например `database` или `redis`.
 
 <a name="unique-id-and-lock-duration"></a>
 #### Уникальный ID и длительность блокировки
@@ -640,7 +654,7 @@ impl UpdateSearchIndex {
 #[job(debounce_for = 30.seconds(), max_wait = 2.minutes())]
 ```
 
-Laravel хранит состояние подавления повторных отправок в хранилище [cache](cache.md) по умолчанию. Используйте общее хранилище, например `database` или `redis`. Соединение `sync` выполняет job сразу, поэтому повторные отправки в нём не подавляются.
+Laravel хранит состояние подавления повторных отправок в [хранилище cache для queue](#queue-cache-store). Используйте общее хранилище, например `database` или `redis`. Соединение `sync` выполняет job сразу, поэтому повторные отправки в нём не подавляются.
 
 <a name="job-options"></a>
 ## Повторы и тайм-ауты
@@ -695,7 +709,7 @@ impl SyncContacts {
 }
 ```
 
-Все worker ведут счёт ошибок в хранилище [cache](cache.md) по умолчанию, поэтому используйте общее хранилище, например `database` или `redis`.
+Все worker ведут счёт ошибок в [хранилище cache для queue](#queue-cache-store), поэтому используйте общее хранилище, например `database` или `redis`.
 
 <a name="inside-a-job"></a>
 ## Внутри job
@@ -1342,7 +1356,7 @@ WantedBy=multi-user.target
 laravel queue:restart
 ```
 
-Для передачи сигналов перезапуска используется хранилище [cache](cache.md) по умолчанию, поэтому выберите общее хранилище, например `database` или `redis`.
+Все worker читают сигналы перезапуска из [хранилища cache для queue](#queue-cache-store), поэтому выберите общее хранилище, например `database` или `redis`.
 
 <a name="pausing-queues"></a>
 ### Приостановка queue
@@ -1360,7 +1374,7 @@ laravel queue:pause emails
 laravel queue:continue database:emails
 ```
 
-Передайте `--all` команде `queue:pause` или `queue:continue`, чтобы приостановить или возобновить все queue во всех соединениях. Как и в случае с `queue:restart`, сведения о приостановке доступны всем worker через хранилище cache по умолчанию.
+Передайте `--all` команде `queue:pause` или `queue:continue`, чтобы приостановить или возобновить все queue во всех соединениях. Все worker читают сигналы приостановки и перезапуска из одного и того же [хранилища cache для queue](#queue-cache-store).
 
 <a name="counting-jobs"></a>
 ### Подсчёт job
